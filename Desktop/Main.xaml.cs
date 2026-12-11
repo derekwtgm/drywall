@@ -161,7 +161,12 @@ public partial class Main : Window
         panel.Children.Add(r);
     }
     Trace? SelectedTrace => (Rows.SelectedItem as ListBoxItem)?.Tag as Trace;
-    void Selected(object sender, SelectionChangedEventArgs e) => Draw();
+    void Selected(object sender, SelectionChangedEventArgs e)
+    {
+        MovePointButton.IsEnabled = SelectedTrace != null;
+        if (mode == Mode.MovePoint) ClearDraft();
+        else Draw();
+    }
     void Refresh(Guid? select = null)
     {
         var q = current.Calculate(); var a = q.Area; var t = current.Terms;
@@ -229,6 +234,20 @@ public partial class Main : Window
         await LoadProject(store.Load(id));
         await Turn(2);
         Rules.Require(page == 2 && SelectedTrace?.Ceiling == true && Plan.Source != null, "Second page smoke failed.");
+        var ceiling = SelectedTrace!;
+        Pt corner = ceiling.Points[0];
+        Pt moved = corner with { X = corner.X + 20 };
+        SaveMovedPoint(ceiling, 0, moved);
+        var updated = store.Load(id);
+        Rules.Require(updated.Traces.Single(t => t.Id == ceiling.Id).Points[0] == moved
+            && updated.Calculate().Area.Ceiling != 120, "Ceiling point edit was not saved.");
+        await Turn(1);
+        var wall = SelectedTrace!;
+        var opening = wall.Openings.Single();
+        SaveMovedPoint(wall, 0, wall.Points[0] with { X = wall.Points[0].X + 10 });
+        var updatedWall = store.Load(id).Traces.Single(t => t.Id == wall.Id);
+        Rules.Require(updatedWall.Points[0] == updatedWall.Points[^1] && updatedWall.Points[0] != wall.Points[0]
+            && updatedWall.Openings.Single() == opening, "Closed wall point edit lost closure or opening deductions.");
         Documents.Export(current, Path.Combine(home, "estimate.pdf"));
     }
 }

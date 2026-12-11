@@ -1,8 +1,18 @@
-# Drywall Estimator Pro 0.1.0
+# Drywall Estimator Pro 0.2.0 preview
 
 Development checkpoint • 11 December 2026 • Windows 11 x64
 
 Start with Start-Here.txt. The installer and portable ZIP are separate release assets. This archive contains the complete project sources, build definitions, test fixtures and release evidence. No Git hosting is required to use the desktop app.
+
+## Move a saved point
+
+Select a wall or ceiling from This page, click Move point, then click a marker on the trace.
+Click the new location to save, or press Esc to cancel. Zoom in to separate nearby points.
+The estimate updates after a valid move. Closed walls stay closed and existing opening deductions
+stay attached to the wall. If the edit fails validation, choose a different location or press Esc.
+
+This preview begins the 0.2.0 roadmap. Located openings, mixed assemblies, layers and the material
+catalogue remain upcoming. PROGRESS.md records the original 0.1.0 foundation checkpoint.
 
 ## Project structure
 
@@ -11,7 +21,7 @@ Start with Start-Here.txt. The installer and portable ZIP are separate release a
 - Desktop is the WPF application. Main.xaml and its partial classes separate shell, dialogs and tracing. The executable embeds the practice drawing. The normal launch path has no web client, remote accounts or cloud transfers.
 - Checks is a console test runner for developers. It uses the same engine, PDF and SQLite implementation as Desktop. The process exits unsuccessfully on any failed assertion.
 - Samples contains the synthetic PDF and a sample customer estimate. The example's explicit 0% tax is a test input. New projects start with unknown tax and unknown internal expenses.
-- Results contains the executed checks, build output, package inspection, embedded checksums and a second customer estimate produced using synthetic cost inputs.
+- Results contains the 0.1.0 foundation evidence. Current Windows checks and package checksums are produced under out.
 - Packaging and .github/workflows contain automated Windows build and test definitions. Licenses contains the dependency inventory and redistribution notices.
 - See PROGRESS.md for the feature ledger, limitations and release gates.
 
@@ -27,7 +37,7 @@ Run from the extracted source root in PowerShell.
 
 The script uses the SDK in global.json and restores packages from lock files. It runs the cross-platform checks, publishes a self-contained GUI bundle, creates the portable ZIP and NSIS setup, expands the ZIP, runs an isolated WPF smoke test and records checksums under out. Move any prior out folder aside before repeating. For installer testing in a disposable Windows environment use the -VerifyInstall switch. This creates shortcuts and a per-user installation and invokes the uninstaller. Do not run this switch on a contractor's workstation with existing installs or shortcuts.
 
-To use CI, put the tree at a repository root including .github/workflows/windows.yml. Run **Build and exercise Windows x64** from Actions. A successful job publishes the new ZIP, installer and Windows log to that run. This workflow has not been dispatched. Hosted runner smoke tests supplement clean Windows 11 testing.
+To use CI, put the tree at a repository root including .github/workflows/windows.yml. Run **Build and exercise Windows x64** from Actions. A successful job publishes the new ZIP, installer and Windows log to that run. Hosted runner smoke tests supplement clean Windows 11 testing.
 
 ## Independent developer checks
 

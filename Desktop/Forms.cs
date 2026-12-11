@@ -111,7 +111,7 @@ public partial class Main
         Rules.Require(t != null && !t.Ceiling, "Select a wall in the list for this page.");
         return t!;
     }
-    void Replace(Trace t) => Commit(current with { Traces = current.Traces.Select(x => x.Id == t.Id ? t : x).ToArray() }, t.Id);
+    void Replace(Trace t, bool clear = false) => Commit(current with { Traces = current.Traces.Select(x => x.Id == t.Id ? t : x).ToArray() }, t.Id, clear);
     void Edit(object sender, RoutedEventArgs e) => Guard(() => WallForm(GetWall(), false));
     void AddOpening(object sender, RoutedEventArgs e) => Guard(() =>
     {

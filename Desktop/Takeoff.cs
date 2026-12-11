@@ -7,9 +7,10 @@ namespace Drywall;
 
 public partial class Main
 {
-    enum Mode { Pan, Scale, Wall, Ceiling }
+    enum Mode { Pan, Scale, Wall, Ceiling, MovePoint }
     Mode mode;
     readonly List<Pt> draft = [];
+    int? movingPoint;
     Point? drag;
     double scrollX, scrollY, zoom = 1;
     bool fitted = true;
@@ -19,16 +20,19 @@ public partial class Main
         if (draft.Count > 0 && !Ask("Discard the unfinished trace? Saved measurements will stay.")) return false;
         ClearDraft(); return true;
     }
-    void ClearDraft() { mode = Mode.Pan; draft.Clear(); Tools(); Draw(); }
+    void ClearDraft() { mode = Mode.Pan; movingPoint = null; draft.Clear(); Tools(); Draw(); }
     void Tools()
     {
         bool calibrated = current.Scales.ContainsKey(page);
         WallButton.IsEnabled = CeilingButton.IsEnabled = calibrated;
         Actions.Visibility = mode is Mode.Pan or Mode.Scale ? Visibility.Collapsed : Visibility.Visible;
+        UndoPoint.Visibility = FinishTrace.Visibility = mode == Mode.MovePoint ? Visibility.Collapsed : Visibility.Visible;
         CloseWall.Visibility = mode == Mode.Wall ? Visibility.Visible : Visibility.Collapsed;
         Sheet.Cursor = mode == Mode.Pan ? Cursors.Hand : Cursors.Cross;
         Hint.Text = mode switch
         {
+            Mode.MovePoint when movingPoint == null => "Click a point on the selected trace. Esc cancels.",
+            Mode.MovePoint => "Click the new location for the highlighted point. Esc cancels.",
             Mode.Scale => "Click both ends of a known dimension. Enter its length in feet. Esc cancels.",
             Mode.Wall => $"Wall   •   {draft.Count} points. Finish an open run or close a room. Right-drag to pan.",
             Mode.Ceiling => $"Ceiling   •   {draft.Count} points. Click each corner once, then Finish. Esc cancels.",
@@ -45,6 +49,37 @@ public partial class Main
     void Calibrate(object sender, RoutedEventArgs e) => Begin(Mode.Scale);
     void Wall(object sender, RoutedEventArgs e) => Begin(Mode.Wall);
     void Ceiling(object sender, RoutedEventArgs e) => Begin(Mode.Ceiling);
+    void StartMovePoint(object sender, RoutedEventArgs e)
+    {
+        if (SelectedTrace != null) Begin(Mode.MovePoint);
+    }
+    void PickMovePoint(Pt point)
+    {
+        if (SelectedTrace is not Trace trace) { ClearDraft(); return; }
+        if (movingPoint is int index)
+        {
+            SaveMovedPoint(trace, index, point);
+            return;
+        }
+        double nearest = 12;
+        for (int i = 0; i < trace.Points.Length; i++)
+        {
+            double distance = trace.Points[i].Distance(point) * zoom;
+            if (distance >= nearest) continue;
+            nearest = distance;
+            movingPoint = i;
+        }
+        Tools(); Draw();
+    }
+    void SaveMovedPoint(Trace trace, int index, Pt point)
+    {
+        var points = (Pt[])trace.Points.Clone();
+        bool closedWall = !trace.Ceiling && points[0] == points[^1];
+        points[index] = point;
+        if (closedWall && index == 0) points[^1] = point;
+        if (closedWall && index == points.Length - 1) points[0] = point;
+        Replace(trace with { Points = points }, clear: true);
+    }
     void Undo(object sender, RoutedEventArgs e)
     {
         if (draft.Count > 0) draft.RemoveAt(draft.Count - 1);
@@ -77,7 +112,7 @@ public partial class Main
         switch (e.Key)
         {
             case Key.Escape: ClearDraft(); break;
-            case Key.Back when mode != Mode.Pan: Undo(this, e); break;
+            case Key.Back when mode is Mode.Scale or Mode.Wall or Mode.Ceiling: Undo(this, e); break;
             case Key.Enter when mode is Mode.Wall or Mode.Ceiling: Finish(this, e); break;
             case Key.PageDown: Next(this, e); break;
             case Key.PageUp: Previous(this, e); break;
@@ -164,6 +199,12 @@ public partial class Main
         if (e.ClickCount > 1) return;
         var a = e.GetPosition(Sheet);
         Pt pt = new(Math.Clamp(a.X / zoom, 0, 1000), Math.Clamp(a.Y / zoom, 0, ratio * 1000));
+        if (mode == Mode.MovePoint)
+        {
+            e.Handled = true;
+            Guard(() => PickMovePoint(pt));
+            return;
+        }
         if (draft.Count > 0 && draft[^1].Distance(pt) * zoom < 2) return;
         if (draft.Count >= 3 && pt.Distance(draft[0]) * zoom < 6) pt = draft[0];
         draft.Add(pt); Tools(); Draw();
@@ -179,6 +220,8 @@ public partial class Main
             Plot([c.A, c.B], Brushes.DarkOrange, false, false, true);
         foreach (var tr in current.Traces.Where(t => t.Page == page))
             Plot(tr.Points, tr.Ceiling ? Brushes.RoyalBlue : Brushes.Teal, tr.Ceiling, tr.Id == SelectedTrace?.Id, false);
+        if (movingPoint is int index && SelectedTrace is Trace selected)
+            Plot([selected.Points[index]], Brushes.DarkOrange, false, true, false);
         if (draft.Count > 0)
         {
             Plot(draft, Brushes.DarkOrange, false, true, false);

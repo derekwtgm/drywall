@@ -1,4 +1,4 @@
-DRYWALL ESTIMATOR PRO     0.1.0     WINDOWS 11 x64
+DRYWALL ESTIMATOR PRO     0.2.0     WINDOWS 11 x64
 DEVELOPMENT BUILD   /   11 December 2026
 
 Choose one way to start
@@ -19,7 +19,7 @@ Trace the same room yourself
   4. Select the teal wall in This page. Choose + Opening. Enter width 3, height 7, count 1. Choose Add. Edit lets you change the wall or remove a deduction. Both sides doubles gross area AND deductions.
   5. Go to page 2. Calibrate again using the two top dots and 12 ft. Choose Ceiling. Click each corner once. Choose Finish and confirm the area. Skip the walls on this page.
   6. Expect about 44 ft, 352 gross, 21 deducted, 331 net, 120 ceiling and 451 installed sq ft. Manual clicks can vary. Zoom for precision. The worked example uses exact coordinates.
-  7. Press Esc to cancel an unfinished trace or Backspace to undo one point. Select a saved trace and use Remove to redraw it. Page Up and Page Down navigate pages.
+  7. Press Esc to cancel an unfinished trace or Backspace to undo one point. Select a saved wall or ceiling, choose Move point, click its point, then click the new location. Esc cancels an unfinished move. Page Up and Page Down navigate pages.
 
 Start a customer job
   • New project saves the name, site, business and customer information. Project details edits these fields. Use Import PDF for a single unlocked package up to 512 MiB. Imported pages are preserved. Start another project for a revision.
@@ -39,4 +39,4 @@ Protect your work
   • Restore replaces all projects. Choose only your own backup. The prior database is kept as projects.db.<timestamp>.depbackup. Select Projects after restoration. If the app cannot open the database, it can offer restore during startup. Keep the database and any journal together if recovery fails.
   • Close the app before uninstalling in Settings > Apps > Installed apps. Uninstall leaves project data in place. Remove the extracted folder to retire a portable copy.
 
-This build was cross-compiled. Windows launch and installer checks are pending. Use copies of drawings for testing and independently check quantities before bidding.
+Check the Windows validation results for this build. Use copies of drawings for testing and independently check quantities before bidding.
