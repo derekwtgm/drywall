@@ -1,8 +1,16 @@
-# Drywall Estimator Pro 0.2.0 preview
+# Drywall Estimator Pro 0.2.1
 
 Development checkpoint • 11 December 2026 • Windows 11 x64
 
 Start with Start-Here.txt. The installer and portable ZIP are separate release assets. This archive contains the complete project sources, build definitions, test fixtures and release evidence. No Git hosting is required to use the desktop app.
+
+## What's new in 0.2.1
+
+- Export PDF and Backup can replace an existing file. The new file is finished before it takes the old one's place.
+- Crew size now affects the schedule. Production is entered per person per week. Existing projects are converted automatically.
+- Undo and redo for saved changes (Ctrl+Z, Ctrl+Y), including removing a wall or ceiling.
+- Move-a-point rules live in Engine and are covered by checks.
+- Versioned database upgrades with a copy kept before upgrading. See PROGRESS.md, "Saved data and upgrades".
 
 ## Move a saved point
 
@@ -11,15 +19,15 @@ Click the new location to save, or press Esc to cancel. Zoom in to separate near
 The estimate updates after a valid move. Closed walls stay closed and existing opening deductions
 stay attached to the wall. If the edit fails validation, choose a different location or press Esc.
 
-This preview begins the 0.2.0 roadmap. Located openings, mixed assemblies, layers and the material
-catalogue remain upcoming. PROGRESS.md records the original 0.1.0 foundation checkpoint.
+PROGRESS.md describes the current state, what is verified and what is not, and the roadmap.
 
 ## Project structure
 
-- Engine contains geometry, page scale, wall and ceiling traces, openings, crew profile, sheet allowance and monetary calculations. No Windows or storage references.
-- Infrastructure owns SQLite persistence, backup and recovery, PDFium rendering, font resources and PDFsharp documents.
+- Engine contains geometry, page scale, wall and ceiling traces, moving points, openings, crew profile, sheet allowance, monetary calculations and undo history. No Windows or storage references.
+- Infrastructure owns SQLite persistence and migrations (Migrations.cs), safe file replacement (SafeFile.cs), backup and recovery, PDFium rendering, font resources and PDFsharp documents.
 - Desktop is the WPF application. Main.xaml and its partial classes separate shell, dialogs and tracing. The executable embeds the practice drawing. The normal launch path has no web client, remote accounts or cloud transfers.
 - Checks is a console test runner for developers. It uses the same engine, PDF and SQLite implementation as Desktop. The process exits unsuccessfully on any failed assertion.
+- Checks/Fixtures/projects-0.2.0.db is a database written by the unmodified 0.2.0 code. Checks upgrade a copy of it on every run. Never regenerate it with newer code.
 - Samples contains the synthetic PDF and a sample customer estimate. The example's explicit 0% tax is a test input. New projects start with unknown tax and unknown internal expenses.
 - Results contains the 0.1.0 foundation evidence. Current Windows checks and package checksums are produced under out.
 - Packaging and .github/workflows contain automated Windows build and test definitions. Licenses contains the dependency inventory and redistribution notices.
@@ -55,4 +63,4 @@ The packaged executable's --smoke option is for CI. It creates an isolated tempo
 
 ## Continuation
 
-Retain this entire archive and the published package checksums. Schema user_version 1 stores per-project JSON and immutable PDF bytes in separate SQLite tables. Run the current checks before modifying either schema or pricing. Add an explicit migration with rollback tests before changing persisted records. Keep v0.1.0 backups as compatibility fixtures after obtaining permission for any customer data.
+Schema user_version 2 stores per-project JSON (with a record format number per row) and immutable PDF bytes in separate SQLite tables. To change what is saved: add a numbered step to Infrastructure/Migrations.cs that works on the raw JSON, raise Migrations.Current, and add checks that the 0.2.0 fixture still opens with its projects intact and that a failing step rolls back. Never edit a released step. Run the current checks before modifying schema or pricing.

@@ -6,3 +6,4 @@ out/
 *.depbackup
 *.db
 *.db-*
+!Checks/Fixtures/*.db

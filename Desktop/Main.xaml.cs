@@ -11,6 +11,7 @@ namespace Drywall;
 public partial class Main : Window
 {
     readonly Store store;
+    readonly History history = new();
     Project current = new();
     Blueprint? drawing;
     int page = 1;
@@ -19,11 +20,13 @@ public partial class Main : Window
     public Main(Store db)
     {
         store = db; InitializeComponent(); Reset();
+        if (db.UpgradeCopy != null)
+            Status.Text = $"Saved projects upgraded for version 0.2.1   •   Copy of the earlier database kept at {db.UpgradeCopy}";
     }
     void Reset()
     {
         drawing?.Dispose(); drawing = null; Plan.Source = null;
-        current = new(); page = 1;
+        current = new(); page = 1; history.Clear(); UpdateUndo();
         ClearDraft(); Rows.Items.Clear();
         Work.Visibility = Visibility.Collapsed; Welcome.Visibility = Visibility.Visible;
         ExportButton.IsEnabled = false; Status.Text = "Local storage ready   •   Saved projects are under Projects";
@@ -45,11 +48,37 @@ public partial class Main : Window
         catch (Exception ex) { Status.Text = "Action could not be completed."; Error(ex); }
         finally { busy = false; Root.IsEnabled = true; }
     }
-    void Commit(Project p, Guid? select = null, bool clear = false)
+    // Every saved change to the open project goes through here so it can be undone.
+    void Commit(Project p, string label, Guid? select = null, bool clear = false, bool pageless = false)
     {
-        store.Save(p); current = p;
+        var before = current;
+        store.Save(p);
+        if (before.Id == p.Id) history.Record(label, before, p, pageless ? null : page);
+        current = p;
         if (clear) ClearDraft();
         Refresh(select);
+    }
+    void UpdateUndo()
+    {
+        UndoButton.IsEnabled = history.CanUndo; RedoButton.IsEnabled = history.CanRedo;
+        UndoButton.ToolTip = history.CanUndo ? $"Undo: {history.UndoLabel}   (Ctrl+Z)" : "Nothing to undo";
+        RedoButton.ToolTip = history.CanRedo ? $"Redo: {history.RedoLabel}   (Ctrl+Y)" : "Nothing to redo";
+    }
+    async void UndoChange(object sender, RoutedEventArgs e) => await Step(true);
+    async void RedoChange(object sender, RoutedEventArgs e) => await Step(false);
+    async Task Step(bool undo)
+    {
+        if (busy || !(undo ? history.CanUndo : history.CanRedo) || !Discard()) return;
+        Change c;
+        try { c = undo ? history.Undo(current) : history.Redo(current); }
+        catch (Exception ex) { UpdateUndo(); Error(ex); return; }
+        var target = undo ? c.Before : c.After;
+        try { store.Save(target); }
+        catch (Exception ex) { history.Revert(c, undo); UpdateUndo(); Error(ex); return; }
+        current = target;
+        if (c.Page is int at && at != page && drawing != null && at <= current.Pages) await Run("Rendering page…", () => Turn(at));
+        else Refresh();
+        Status.Text = (undo ? "Undone: " : "Redone: ") + c.Label + "   •   Saved locally";
     }
     async void Practice(object sender, RoutedEventArgs e) => await Example(false);
     async void Worked(object sender, RoutedEventArgs e) => await Example(true);
@@ -120,7 +149,8 @@ public partial class Main : Window
         var d = new SaveFileDialog { Filter = "Project backup|*.depbackup", FileName = $"Drywall-{DateTime.Now:yyyyMMdd-HHmmss}.depbackup" };
         if (d.ShowDialog(this) == true) await Run("Backing up saved projects and original drawings…", async () =>
         {
-            await Task.Run(() => store.Backup(d.FileName)); Status.Text = "Backup saved   •   " + d.FileName;
+            var file = d.FileName;
+            await Task.Run(() => store.Backup(file)); Status.Text = "Backup saved   •   " + file;
         });
     }
     async void Restore(object sender, RoutedEventArgs e)
@@ -148,7 +178,7 @@ public partial class Main : Window
         var d = new SaveFileDialog { Filter = "PDF estimate|*.pdf", FileName = $"Estimate-{DateTime.Now:yyyyMMdd-HHmmss}.pdf" };
         if (d.ShowDialog(this) == true)
         {
-            Documents.Export(current, d.FileName); Status.Text = "Estimate saved   •   " + d.FileName;
+            Documents.Export(current, d.FileName, store.FileName); Status.Text = "Estimate saved   •   " + d.FileName;
         }
     });
     static string Cash(decimal? x) => x?.ToString("C2") ?? "—";
@@ -212,13 +242,13 @@ public partial class Main : Window
         Stat(Costs, "Profit after overhead", Cash(q.Profit));
         Stat(Costs, "Margin / markup", (q.Margin.HasValue ? $"{q.Margin:0.##}%" : "—") + " / " + (q.Markup.HasValue ? $"{q.Markup:0.##}%" : "—"));
         Stat(Costs, "Tax", Cash(q.Tax)); Stat(Costs, "Customer total", Cash(q.Total), true);
-        Stat(Costs, $"{current.Profile.Crew} people • weeks", $"{q.FastWeeks:0.###} – {q.SlowWeeks:0.###}");
+        Stat(Costs, $"Schedule • crew of {current.Profile.Crew}", q.FastWeeks is null ? "enter production" : $"{q.FastWeeks:0.##} – {q.SlowWeeks:0.##} weeks");
         Warning.Text = "Area-based sheet allowance. Verify layout before ordering. " +
             (q.Cost == null ? "Enter costs for profit. " : "") + (t.Tax == null ? "Set tax before export. " : "") +
             (q.Profit < 0 ? "Price is below estimated cost." : "");
         Status.Text = "Saved locally   •   " + (t.Method == Pricing.FinishRate ? "Level 4 labour only" : t.Method == Pricing.Markup ? "Cost + markup" : "Target margin") +
             (t.Supply ? "   •   Board supplied" : "   •   Materials excluded");
-        Tools(); Draw();
+        UpdateUndo(); Tools(); Draw();
     }
     static BitmapSource ImageOf(Raster r)
     {
@@ -229,7 +259,7 @@ public partial class Main : Window
     {
         await LoadProject(Documents.Sample(true), s => { using var f = App.SampleStream(); f.CopyTo(s); });
         Rules.Require(Plan.Source != null && Rows.Items.Count == 1 && current.Calculate().Area.Installed == 451, "First page smoke failed.");
-        Commit(current with { Terms = current.Terms with { Tax = 0 } });
+        Commit(current with { Terms = current.Terms with { Tax = 0 } }, "Set tax", pageless: true);
         var id = current.Id; Reset();
         await LoadProject(store.Load(id));
         await Turn(2);
@@ -248,6 +278,27 @@ public partial class Main : Window
         var updatedWall = store.Load(id).Traces.Single(t => t.Id == wall.Id);
         Rules.Require(updatedWall.Points[0] == updatedWall.Points[^1] && updatedWall.Points[0] != wall.Points[0]
             && updatedWall.Openings.Single() == opening, "Closed wall point edit lost closure or opening deductions.");
-        Documents.Export(current, Path.Combine(home, "estimate.pdf"));
+        // Undo and redo a removal, as a user would, and confirm what is saved.
+        var before = store.Load(id).Calculate().Area.Installed;
+        SelectedTraceIs(wall.Id);
+        Commit(current.Remove(wall.Id), "Remove wall");
+        Rules.Require(store.Load(id).Traces.All(t => t.Id != wall.Id) && history.UndoLabel == "Remove wall", "Removing the wall was not saved.");
+        await Step(true);
+        Rules.Require(store.Load(id).Calculate().Area.Installed == before && current.Traces.Any(t => t.Id == wall.Id), "Undo did not restore the removed wall.");
+        await Step(false);
+        Rules.Require(store.Load(id).Traces.All(t => t.Id != wall.Id), "Redo did not remove the wall again.");
+        await Step(true);
+        // Export and back up twice to the same names: the second time must replace the file.
+        string pdf = Path.Combine(home, "estimate.pdf"), backup = Path.Combine(home, "smoke.depbackup");
+        Documents.Export(current, pdf, store.FileName);
+        var first = File.GetLastWriteTimeUtc(pdf);
+        File.SetLastWriteTimeUtc(pdf, first.AddDays(-1));
+        Documents.Export(current, pdf, store.FileName);
+        Rules.Require(File.GetLastWriteTimeUtc(pdf) > first.AddDays(-1), "Export did not replace the existing PDF.");
+        store.Backup(backup);
+        Commit(current with { Name = "Smoke backup two" }, "Rename", pageless: true);
+        store.Backup(backup);
+        Rules.Require(new Store(backup).Load(id).Name == "Smoke backup two", "Backup did not replace the existing file.");
     }
+    void SelectedTraceIs(Guid id) => Rules.Require(SelectedTrace?.Id == id, "Unexpected selection in smoke test.");
 }

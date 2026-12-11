@@ -10,12 +10,23 @@ public record Entry(Guid Id, string Name, string Customer, DateTime Updated)
 }
 
 // Connections are short-lived. PDF payloads use incremental blob I/O.
+//
+// Versions. PRAGMA user_version is the database schema version. Each project row
+// also carries a record format number (projects.format). Opening an older
+// database first copies it beside itself, then runs every pending migration in
+// one transaction, then reloads every project before committing. Any failure
+// rolls the whole upgrade back and leaves the database as it was.
 public sealed class Store
 {
-    const int Version = 1;
+    public const int Version = Migrations.Current;
+    public const int Format = Migrations.Current;
     public const long MaxBytes = 512L * 1024 * 1024;
     public string FileName { get; }
-    static SqliteConnection Open(string path, bool readOnly = false)
+    // Path of the copy made before the last upgrade, if this open upgraded the database.
+    public string? UpgradeCopy { get; }
+    public int UpgradedFrom { get; }
+
+    internal static SqliteConnection Open(string path, bool readOnly = false)
     {
         var db = new SqliteConnection(new SqliteConnectionStringBuilder
         {
@@ -29,23 +40,40 @@ public sealed class Store
         cmd.ExecuteNonQuery();
         return db;
     }
-    static SqliteCommand Command(SqliteConnection db, string sql, params object[] values)
+    internal static SqliteCommand Command(SqliteConnection db, SqliteTransaction? tx, string sql, params object[] values)
     {
         var cmd = db.CreateCommand();
-        cmd.CommandText = sql;
+        cmd.CommandText = sql; cmd.Transaction = tx;
         for (int i = 0; i < values.Length; i++) cmd.Parameters.AddWithValue("$p" + i, values[i]);
         return cmd;
     }
-    static void Check(SqliteConnection db)
+    static SqliteCommand Command(SqliteConnection db, string sql, params object[] values) => Command(db, null, sql, values);
+    internal static int SchemaVersion(SqliteConnection db, SqliteTransaction? tx = null)
     {
-        using var version = Command(db, "PRAGMA user_version");
-        Rules.Require((long)version.ExecuteScalar()! == Version, "Unsupported project database version.");
-        using var check = Command(db, "PRAGMA quick_check");
-        Rules.Require(check.ExecuteScalar()?.ToString() == "ok", "Database failed integrity check.");
-        using var columns = Command(db, "SELECT p.id,p.name,p.customer,p.modified,p.data,d.sha,d.bytes FROM projects p LEFT JOIN drawing d ON d.project=p.id LIMIT 0");
-        columns.ExecuteNonQuery();
+        using var version = Command(db, tx, "PRAGMA user_version");
+        return (int)(long)version.ExecuteScalar()!;
     }
-    public Store(string path)
+    static void Newer(int version) => Rules.Require(version <= Version,
+        $"These projects were saved by a newer version of Drywall Estimator Pro (database version {version}; this copy reads up to {Version}). Install that version or newer. Nothing was changed.");
+    static void Integrity(SqliteConnection db, SqliteTransaction? tx = null)
+    {
+        using var check = Command(db, tx, "PRAGMA quick_check");
+        Rules.Require(check.ExecuteScalar()?.ToString() == "ok", "Database failed integrity check.");
+    }
+    static void Check(SqliteConnection db, SqliteTransaction? tx = null)
+    {
+        int version = SchemaVersion(db, tx);
+        Newer(version);
+        Rules.Require(version == Version, "Unsupported project database version.");
+        Integrity(db, tx);
+        using var columns = Command(db, tx, "SELECT p.id,p.name,p.customer,p.modified,p.data,p.format,d.sha,d.bytes FROM projects p LEFT JOIN drawing d ON d.project=p.id LIMIT 0");
+        columns.ExecuteNonQuery();
+        using var formats = Command(db, tx, "SELECT count(*) FROM projects WHERE format<>$p0", Format);
+        Rules.Require((long)formats.ExecuteScalar()! == 0, "Some projects have an unsupported record format.");
+    }
+    public Store(string path) : this(path, Migrations.Steps, true) { }
+    // Tests pass their own steps to prove a failed upgrade rolls back.
+    internal Store(string path, IReadOnlyList<Migration> steps, bool safetyCopy)
     {
         FileName = Path.GetFullPath(path);
         Directory.CreateDirectory(Path.GetDirectoryName(FileName)!);
@@ -62,7 +90,59 @@ public sealed class Store
                 """);
             cmd.ExecuteNonQuery();
         }
+        int from = SchemaVersion(db);
+        Newer(from);
+        Rules.Require(from >= 1, "This file is not a Drywall Estimator Pro project database.");
+        if (from < Version)
+        {
+            Integrity(db);
+            if (safetyCopy && !create)
+            {
+                UpgradeCopy = FileName + $".before-v{Version}-{DateTime.UtcNow:yyyyMMdd-HHmmss-fff}.depbackup";
+                using var copy = Open(UpgradeCopy);
+                db.BackupDatabase(copy);
+                Rules.Require(SchemaVersion(copy) == from, "Could not copy the database before upgrading. Nothing was changed.");
+            }
+            Upgrade(db, from, steps);
+            UpgradedFrom = from;
+        }
         Check(db);
+    }
+    static void Upgrade(SqliteConnection db, int from, IReadOnlyList<Migration> steps)
+    {
+        using var tx = db.BeginTransaction();
+        try
+        {
+            int version = from;
+            foreach (var step in steps.Where(s => s.To > from).OrderBy(s => s.To))
+            {
+                Rules.Require(step.To == version + 1, "Database migrations are out of order.");
+                step.Apply(db, tx);
+                using var set = Command(db, tx, $"PRAGMA user_version={step.To}");
+                set.ExecuteNonQuery();
+                version = step.To;
+            }
+            Rules.Require(version == Version, "No upgrade is available for this project database.");
+            Check(db, tx);
+            // Every project must still open and calculate before the upgrade is kept.
+            using var all = Command(db, tx, "SELECT p.id,p.data,EXISTS(SELECT 1 FROM drawing d WHERE d.project=p.id) FROM projects p");
+            using var rd = all.ExecuteReader();
+            while (rd.Read()) Parse(Guid.Parse(rd.GetString(0)), rd.GetString(1), rd.GetBoolean(2));
+            rd.Close();
+            tx.Commit();
+        }
+        catch (Exception ex)
+        {
+            tx.Rollback();
+            throw new ArgumentException("The project database could not be upgraded, so it was left exactly as it was. " + ex.Message, ex);
+        }
+    }
+    static Project Parse(Guid id, string json, bool hasDrawing)
+    {
+        var p = JsonSerializer.Deserialize<Project>(json) ?? throw new ArgumentException("Project record is empty.");
+        Rules.Require(p.Id == id && hasDrawing == (p.Pages > 0), "Project and drawing do not match.");
+        p.Calculate();
+        return p;
     }
     public List<Entry> List()
     {
@@ -76,13 +156,11 @@ public sealed class Store
     public Project Load(Guid id)
     {
         using var db = Open(FileName, true);
-        using var cmd = Command(db, "SELECT data,EXISTS(SELECT 1 FROM drawing WHERE project=$p0) FROM projects WHERE id=$p0", id.ToString());
+        using var cmd = Command(db, "SELECT data,EXISTS(SELECT 1 FROM drawing WHERE project=$p0),format FROM projects WHERE id=$p0", id.ToString());
         using var r = cmd.ExecuteReader();
         Rules.Require(r.Read(), "Project missing.");
-        var p = JsonSerializer.Deserialize<Project>(r.GetString(0))!;
-        Rules.Require(p.Id == id && r.GetBoolean(1) == (p.Pages > 0), "Project and drawing do not match.");
-        p.Calculate();
-        return p;
+        Rules.Require(r.GetInt32(2) == Format, "This project uses an unsupported record format.");
+        return Parse(id, r.GetString(0), r.GetBoolean(1));
     }
     public void Save(Project p, Stream? pdf = null)
     {
@@ -90,26 +168,24 @@ public sealed class Store
         using var db = Open(FileName);
         using var tx = db.BeginTransaction();
         string key = p.Id.ToString();
-        using var cmd = Command(db, """
-            INSERT INTO projects VALUES($p0,$p1,$p2,$p3,$p4)
-            ON CONFLICT(id) DO UPDATE SET name=$p1,customer=$p2,modified=$p3,data=$p4
-            """, key, p.Name, p.Customer, DateTime.UtcNow.ToString("O"), JsonSerializer.Serialize(p));
-        cmd.Transaction = tx; cmd.ExecuteNonQuery();
+        using var cmd = Command(db, tx, """
+            INSERT INTO projects(id,name,customer,modified,data,format) VALUES($p0,$p1,$p2,$p3,$p4,$p5)
+            ON CONFLICT(id) DO UPDATE SET name=$p1,customer=$p2,modified=$p3,data=$p4,format=$p5
+            """, key, p.Name, p.Customer, DateTime.UtcNow.ToString("O"), JsonSerializer.Serialize(p), Format);
+        cmd.ExecuteNonQuery();
         if (pdf != null)
         {
             Rules.Require(pdf.Length is > 4 and <= MaxBytes, "PDF must be 512 MiB or smaller.");
             pdf.Position = 0;
             var sha = Convert.ToHexString(SHA256.HashData(pdf));
             pdf.Position = 0;
-            using var insert = Command(db, "INSERT INTO drawing VALUES($p0,$p1,zeroblob($p2)); SELECT last_insert_rowid();", key, sha, pdf.Length);
-            insert.Transaction = tx;
+            using var insert = Command(db, tx, "INSERT INTO drawing VALUES($p0,$p1,zeroblob($p2)); SELECT last_insert_rowid();", key, sha, pdf.Length);
             var row = (long)insert.ExecuteScalar()!;
             using var dest = new SqliteBlob(db, "drawing", "bytes", row, false);
             pdf.CopyTo(dest);
             Rules.Require(dest.Position == dest.Length, "PDF copy incomplete.");
         }
-        using var link = Command(db, "SELECT count(*) FROM drawing WHERE project=$p0", key);
-        link.Transaction = tx;
+        using var link = Command(db, tx, "SELECT count(*) FROM drawing WHERE project=$p0", key);
         Rules.Require((long)link.ExecuteScalar()! == (p.Pages > 0 ? 1 : 0), "Drawing missing or already linked.");
         tx.Commit();
     }
@@ -126,18 +202,15 @@ public sealed class Store
         while ((n = blob.Read(buffer)) > 0) { hash.AppendData(buffer, 0, n); output.Write(buffer, 0, n); }
         Rules.Require(Convert.ToHexString(hash.GetHashAndReset()) == rd.GetString(1), "Drawing checksum mismatch.");
     }
-    public void Backup(string path)
+    // Replaces an existing file at path only after the new backup is complete and checked.
+    public void Backup(string path) => SafeFile.Write(path, temp =>
     {
-        Rules.Require(!File.Exists(path), "Choose a new backup name.");
-        var temp = path + "." + Guid.NewGuid() + ".tmp";
-        try
-        {
-            using (var source = Open(FileName, true))
-            using (var dest = Open(temp)) { source.BackupDatabase(dest); Check(dest); }
-            File.Move(temp, path);
-        }
-        finally { File.Delete(temp); }
-    }
+        using var source = Open(FileName, true);
+        using var dest = Open(temp);
+        source.BackupDatabase(dest); Check(dest);
+    }, FileName);
+    // Accepts backups from this version or any older version. Older backups are
+    // upgraded and fully checked before they replace the current database.
     public static string Restore(string source, string target)
     {
         Rules.Require(File.Exists(source) && !Path.GetFullPath(source).Equals(Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase), "Select a separate backup.");
@@ -146,8 +219,15 @@ public sealed class Store
         try
         {
             using (var src = Open(source, true))
-            using (var dst = Open(temp)) { Check(src); src.BackupDatabase(dst); Check(dst); }
-            var candidate = new Store(temp);
+            using (var dst = Open(temp))
+            {
+                int version = SchemaVersion(src);
+                Newer(version);
+                Rules.Require(version >= 1, "This file is not a Drywall Estimator Pro backup.");
+                Integrity(src);
+                src.BackupDatabase(dst);
+            }
+            var candidate = new Store(temp, Migrations.Steps, false);
             foreach (var row in candidate.List())
             {
                 if (candidate.Load(row.Id).Pages > 0) candidate.Extract(row.Id, Stream.Null);
