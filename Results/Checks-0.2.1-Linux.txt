@@ -1,0 +1,180 @@
+PASS  feet per drawing unit = 0.025
+PASS  wall perimeter ft = 44
+PASS  gross wall sq ft = 352
+PASS  door deduction sq ft = 21
+PASS  net walls sq ft = 331
+PASS  ceiling sq ft = 120
+PASS  installed sq ft = 451
+PASS  Level 4 labour sale CAD = 383.35
+PASS  selling subtotal = 383.35
+PASS  unentered costs stay unknown
+PASS  unset tax blocks total
+PASS  4x8 with 10% preliminary = 16
+PASS  purchasable area = 512
+PASS  4x12 at 0% = 10
+PASS  exact sheet multiple = 3
+PASS  two faces opening = 42
+PASS  two faces net = 662
+PASS  wall height = 396
+PASS  recalibrated ceiling = 30
+PASS  diagonal = 5
+PASS  concave polygon = 3
+PASS  Reject crossing polygon
+PASS  Reject zero calibration
+PASS  Reject missing scale
+PASS  Reject reversed duplicate
+PASS  Reject oversized door
+PASS  Reject excessive area
+PASS  Reject three faces
+PASS  Reject negative price
+PASS  Reject 100% margin
+PASS  Reject rate plus material
+PASS  Reject export without tax
+PASS  labour cost = 180.4
+PASS  board cost = 160
+PASS  direct cost = 340.4
+PASS  overhead = 34.04
+PASS  cost = 374.44
+PASS  target margin sale = 468.05
+PASS  profit = 93.61
+PASS  actual margin = 20
+PASS  equivalent markup = 25
+PASS  tax = 23.4
+PASS  customer total = 491.45
+PASS  markup sale = 449.33
+PASS  round half up = 1.01
+PASS  reopen project and recalculate
+PASS  customer index
+PASS  original PDF identical
+PASS  edit persists
+PASS  restore project
+PASS  pre-restore safety copy
+PASS  Reject inconsistent save
+PASS  transaction rolled back
+PASS  Reject changed backup drawing
+PASS  damaged backup leaves projects intact
+PASS  fixed selling rate unaffected by expense = 383.35
+PASS  labour-only excludes boards = 148.83
+PASS  custom 54 inch sheets = 10
+PASS  custom selling rate = 405.9
+PASS  missing board price blocks supply sale
+PASS  missing labour blocks margin sale
+PASS  PDF output
+PASS  PDFium sees two pages
+PASS  4:3 aspect ratio
+PASS  raster budget
+PASS  pixel locations of four reference dots
+PASS  door gap on floor plan only
+PASS  interior blank
+PASS  out of range page blocked
+PASS  corrupt PDF blocked
+PASS  PDF estimate reopens as one page
+PASS  blank production leaves schedule unknown
+PASS  2 people at 200 sq ft/person/week, fast weeks = 1.1275
+PASS  2 people at 100 sq ft/person/week, slow weeks = 2.255
+PASS  doubling the crew halves the weeks
+PASS  crew size does not change the price
+PASS  Reject only one production figure
+PASS  Reject low production above high
+PASS  Reject zero crew
+PASS  Reject zero production
+PASS  worked wall is closed
+PASS  nearest point finds the first corner, not its closing copy
+PASS  nearest point ignores clicks beyond tolerance
+PASS  nearest point picks the closer of two corners
+PASS  closed wall: moving first point also moves closing point
+PASS  closed wall: other corners untouched
+PASS  closed wall: opening deduction kept
+PASS  moved closed wall perimeter (4.5 + 10 + 12 + 12.5) = 39
+PASS  moved closed wall gross = 312
+PASS  moved closed wall still deducts the door = 21
+PASS  moved closed wall net = 291
+PASS  ceiling untouched by wall move
+PASS  closed wall: moving closing point also moves first point
+PASS  move returns a copy, original unchanged
+PASS  moved ceiling corner area = 132
+PASS  open wall is not closed
+PASS  open wall: moved end point length (6.25 + 7.5) = 13.75
+PASS  open wall with opening, both sides: deduction kept = 42
+PASS  open wall: first point stays put
+PASS  open wall: moved middle point length (3.75 + 6.25) = 10
+PASS  Reject move making wall shorter than its opening
+PASS  Reject move making the wall cross itself
+PASS  Reject move onto the neighbouring point
+PASS  Reject move to a point index that does not exist
+PASS  Reject move outside the drawing
+PASS  Reject move on a removed trace
+PASS  new history has nothing to undo
+PASS  after removing the wall = 120
+PASS  undo label
+PASS  undo remove wall restores 451 = 451
+PASS  undo restores the same wall and its opening
+PASS  redo is available after undo
+PASS  redo removes the wall again = 120
+PASS  undo remove ceiling = 120
+PASS  a new change clears redo
+PASS  Reject undo when the open project changed outside history
+PASS  mismatched history is cleared, not applied
+PASS  history keeps only the newest steps
+PASS  revert puts a failed undo back
+PASS  Reject history across two projects
+PASS  saved removal = 120
+PASS  saved undo brings the wall back = 451
+PASS  saved redo removes it again = 120
+PASS  export replaces an existing file
+PASS  no temporary files left behind
+PASS  Reject export over the project database
+PASS  Reject export over the database journal
+PASS  database intact after refused export
+PASS  Reject failed write
+PASS  failed write leaves the old file untouched
+PASS  Reject empty write
+PASS  empty write leaves the old file untouched
+PASS  backup replaces an existing backup with current data
+PASS  Reject backup over the live database
+PASS  database intact after refused backup
+SKIP  open-file and read-only overwrite checks run on Windows only
+PASS  fixture is a real 0.2.0 database (version 1, 3 projects)
+PASS  0.2.0 database upgraded from version 1
+PASS  copy kept before upgrading
+PASS  every project row has the new record format
+PASS  all three projects listed
+PASS  upgraded worked example installed sq ft = 451
+PASS  upgraded worked example sheets = 16
+PASS  upgraded worked example price = 383.35
+PASS  upgraded worked example total at 0% tax = 383.35
+PASS  upgraded project keeps all 3 traces and IDs
+PASS  upgraded richer project installed (0.2.0: 563.5) = 563.5
+PASS  upgraded richer project sheets (0.2.0: 20) = 20
+PASS  upgraded richer project subtotal (0.2.0: 584.93) = 584.93
+PASS  upgraded richer project total (0.2.0: 614.18) = 614.18
+PASS  crew 3 at 10,000-15,000 per crew-week becomes 3,333.33-5,000 per person
+PASS  upgraded schedule matches 0.2.0 (0.0376 - 0.0564 weeks) within rounding
+PASS  project without drawing keeps its details
+PASS  upgraded drawing passes checksum, byte length unchanged
+PASS  second open does not upgrade or copy again
+PASS  upgraded project saves and reopens
+PASS  fresh database starts at the current version without a copy
+PASS  fixture file itself never modified
+PASS  Reject upgrade interrupted after changing data
+PASS  upgrade interrupted after changing data: still version 1, no new column, rows identical
+PASS  upgrade interrupted after changing data: database still upgrades normally afterwards
+PASS  Reject upgrade producing an unreadable project
+PASS  upgrade producing an unreadable project: still version 1, no new column, rows identical
+PASS  upgrade producing an unreadable project: database still upgrades normally afterwards
+PASS  Reject upgrade with a missing step
+PASS  upgrade with a missing step: still version 1, no new column, rows identical
+PASS  upgrade with a missing step: database still upgrades normally afterwards
+PASS  Reject upgrade that forgets the record format
+PASS  upgrade that forgets the record format: still version 1, no new column, rows identical
+PASS  upgrade that forgets the record format: database still upgrades normally afterwards
+PASS  Reject database from a newer version
+PASS  newer database left untouched
+PASS  Reject restore a backup from a newer version
+PASS  projects intact after refused newer restore
+PASS  restored 0.2.0 backup: worked example installed = 451
+PASS  restored 0.2.0 backup: all projects present
+PASS  restore leaves the 0.2.0 backup file unchanged
+PASS  restore leaves no stray upgrade copies
+177 checks passed | 472 ms | process peak working set 241.4 MiB
+Ubuntu 24.04.5 LTS | .NET 10.0.16 | synthetic fixture only
