@@ -10,7 +10,10 @@ public static class Rules
         Require(value is null or >= 0 and <= 1000000, label + " must be between 0 and 1,000,000.");
 }
 public record Opening(decimal Width, decimal Height, int Count);
-public record Trace(Guid Id, int Page, bool Ceiling, Pt[] Points, decimal Height, int Sides, Opening[] Openings)
+// A measured wall run or ceiling on one page of one drawing. Review is set when the
+// drawing was replaced by a revision and the trace has not been re-checked yet.
+public record Trace(Guid Id, int Page, bool Ceiling, Pt[] Points, decimal Height, int Sides, Opening[] Openings,
+    Guid Drawing = default, bool Review = false)
 {
     public Measure Quantify(Calibration scale)
     {
@@ -86,6 +89,23 @@ public record Terms(decimal Width = 4, decimal Length = 8, decimal Waste = 10,
         Rules.Rate(LabourCost, "Labour cost"); Rules.Rate(SheetCost, "Board cost");
     }
 }
+// One imported PDF. A replaced drawing stays stored as Superseded so the earlier
+// revision can still be viewed; its takeoff moves to the new revision.
+public record DrawingFile(Guid Id, string Name, int Pages, int Revision = 1, Guid? Replaces = null, bool Superseded = false);
+
+// A scale for a whole page (From and To null) or for a rectangular area of it,
+// such as a detail drawn at a different scale. A measurement uses the area it lies
+// completely inside, otherwise the page scale.
+public record Scale(Guid Id, Guid Drawing, int Page, string Name, Calibration Calibration, Pt? From = null, Pt? To = null, bool Review = false)
+{
+    [System.Text.Json.Serialization.JsonIgnore] public bool WholePage => From is null;
+    public bool Contains(Pt p) => From is Pt a && To is Pt b
+        && p.X >= Math.Min(a.X, b.X) && p.X <= Math.Max(a.X, b.X) && p.Y >= Math.Min(a.Y, b.Y) && p.Y <= Math.Max(a.Y, b.Y);
+    public bool Overlaps(Scale o) => From is Pt a && To is Pt b && o.From is Pt c && o.To is Pt d
+        && Math.Min(a.X, b.X) < Math.Max(c.X, d.X) && Math.Min(c.X, d.X) < Math.Max(a.X, b.X)
+        && Math.Min(a.Y, b.Y) < Math.Max(c.Y, d.Y) && Math.Min(c.Y, d.Y) < Math.Max(a.Y, b.Y);
+}
+
 public record Project
 {
     public Guid Id { get; init; } = Guid.NewGuid();
@@ -94,12 +114,36 @@ public record Project
     public string Contact { get; init; } = "";
     public string Address { get; init; } = "";
     public string Company { get; init; } = "";
-    public string? Drawing { get; init; }
-    public int Pages { get; init; }
-    public Dictionary<int, Calibration> Scales { get; init; } = new();
+    public UnitSystem Units { get; init; } = UnitSystem.Imperial;
+    public DrawingFile[] Drawings { get; init; } = [];
+    public Scale[] Scales { get; init; } = [];
     public Trace[] Traces { get; init; } = [];
     public Terms Terms { get; init; } = new();
     public Profile Profile { get; init; } = new();
+
+    public DrawingFile? FindDrawing(Guid id) => Drawings.FirstOrDefault(d => d.Id == id);
+    public IEnumerable<DrawingFile> Live => Drawings.Where(d => !d.Superseded);
+    public Scale? PageScale(Guid drawing, int page) => Scales.FirstOrDefault(s => s.Drawing == drawing && s.Page == page && s.WholePage);
+    public IEnumerable<Scale> Areas(Guid drawing, int page) => Scales.Where(s => s.Drawing == drawing && s.Page == page && !s.WholePage);
+    public IEnumerable<Trace> On(Guid drawing, int page) => Traces.Where(t => t.Drawing == drawing && t.Page == page);
+    public int NeedsReview => Traces.Count(t => t.Review) + Scales.Count(s => s.Review);
+
+    // The scale for a set of points: the one area that contains them all, otherwise
+    // the page scale. Points split across an area edge are refused, never guessed.
+    public Scale ScaleFor(Guid drawing, int page, IReadOnlyCollection<Pt> points)
+    {
+        foreach (var area in Areas(drawing, page))
+        {
+            int inside = points.Count(area.Contains);
+            if (inside == points.Count) return area;
+            Rules.Require(inside == 0, $"This trace crosses the edge of the scale area \"{area.Name}\". Keep each trace inside one scale area or outside all of them.");
+        }
+        return PageScale(drawing, page) ?? throw new ArgumentException(Areas(drawing, page).Any()
+            ? "This part of the page has no scale. Calibrate the page, or trace inside a scale area."
+            : "Calibrate this page first.");
+    }
+    public Scale ScaleFor(Trace t) => ScaleFor(t.Drawing, t.Page, t.Points);
+
     public Project Add(Trace t) => this with { Traces = [.. Traces, t] };
     public Project Replace(Trace t)
     {
@@ -119,15 +163,114 @@ public record Project
         moved.Calculate();
         return moved;
     }
-    public Project Calibrate(int page, Calibration scale) => this with { Scales = new(Scales) { [page] = scale } };
+
+    // Sets the whole-page scale, keeping its identity if the page already had one.
+    public Project Calibrate(Guid drawing, int page, Calibration scale)
+    {
+        _ = scale.Factor;
+        var old = PageScale(drawing, page);
+        var next = new Scale(old?.Id ?? Guid.NewGuid(), drawing, page, "Page", scale);
+        return this with { Scales = old == null ? [.. Scales, next] : Scales.Select(s => s.Id == old.Id ? next : s).ToArray() };
+    }
+    public Project AddScaleArea(Scale area)
+    {
+        Rules.Require(!area.WholePage && area.To != null, "Draw the scale area as a rectangle.");
+        Rules.Require(!string.IsNullOrWhiteSpace(area.Name), "Name the scale area, e.g. Detail 3.");
+        Rules.Require(!Areas(area.Drawing, area.Page).Any(a => a.Overlaps(area)), "Scale areas on a page cannot overlap.");
+        var straddles = On(area.Drawing, area.Page).Where(t => t.Points.Any(area.Contains) && !t.Points.All(area.Contains)).ToList();
+        Rules.Require(straddles.Count == 0, $"{straddles.Count} existing measurement(s) cross this area's edge. Draw the area around them or move them first.");
+        return this with { Scales = [.. Scales, area] };
+    }
+    public Project Recalibrate(Guid scaleId, Calibration scale)
+    {
+        _ = scale.Factor;
+        Rules.Require(Scales.Any(s => s.Id == scaleId), "That scale is no longer in the project.");
+        return this with { Scales = Scales.Select(s => s.Id == scaleId ? s with { Calibration = scale, Review = false } : s).ToArray() };
+    }
+    // Removing an area would silently re-measure the traces inside it with the page
+    // scale, so it is refused while any trace sits inside.
+    public Project RemoveScaleArea(Guid scaleId)
+    {
+        var area = Scales.FirstOrDefault(s => s.Id == scaleId && !s.WholePage) ?? throw new ArgumentException("Select a scale area.");
+        int inside = On(area.Drawing, area.Page).Count(t => t.Points.All(area.Contains));
+        Rules.Require(inside == 0, $"Remove or move the {inside} measurement(s) inside \"{area.Name}\" first.");
+        return this with { Scales = Scales.Where(s => s.Id != scaleId).ToArray() };
+    }
+    public Project MarkChecked(Guid id)
+    {
+        Rules.Require(Traces.Any(t => t.Id == id) || Scales.Any(s => s.Id == id), "That item is no longer in the project.");
+        return this with
+        {
+            Traces = Traces.Select(t => t.Id == id ? t with { Review = false } : t).ToArray(),
+            Scales = Scales.Select(s => s.Id == id ? s with { Review = false } : s).ToArray()
+        };
+    }
+
+    public Project AddDrawing(DrawingFile d)
+    {
+        Rules.Require(d.Id != Guid.Empty && FindDrawing(d.Id) == null && d.Pages > 0, "Invalid drawing.");
+        return this with { Drawings = [.. Drawings, d] };
+    }
+    public Project RemoveDrawing(Guid id)
+    {
+        Rules.Require(FindDrawing(id) != null, "That drawing is no longer in the project.");
+        int used = Traces.Count(t => t.Drawing == id);
+        Rules.Require(used == 0, $"Remove the {used} measurement(s) on this drawing first, or replace it with a revision.");
+        return this with
+        {
+            Drawings = Drawings.Where(d => d.Id != id).Select(d => d.Replaces == id ? d with { Replaces = null } : d).ToArray(),
+            Scales = Scales.Where(s => s.Drawing != id).ToArray()
+        };
+    }
+    // Moves the takeoff and scales from a drawing to its revision and marks every
+    // moved item for re-checking. Preset scales are recalculated for the new paper
+    // size. paperWidthInches(page) gives the printed width of each new page.
+    public Project ReplaceDrawing(Guid oldId, DrawingFile next, Func<int, decimal> paperWidthInches)
+    {
+        var old = FindDrawing(oldId) ?? throw new ArgumentException("That drawing is no longer in the project.");
+        Rules.Require(!old.Superseded, "Replace the current revision, not an earlier one.");
+        Rules.Require(next.Id != Guid.Empty && FindDrawing(next.Id) == null && next.Pages > 0, "Invalid revision.");
+        int used = Traces.Where(t => t.Drawing == oldId).Select(t => t.Page)
+            .Concat(Scales.Where(s => s.Drawing == oldId).Select(s => s.Page)).DefaultIfEmpty(0).Max();
+        Rules.Require(used <= next.Pages, $"The revision has {next.Pages} page(s) but your takeoff uses page {used}. Choose the full revised set.");
+        var revision = next with { Revision = old.Revision + 1, Replaces = oldId, Superseded = false };
+        return this with
+        {
+            Drawings = [.. Drawings.Select(d => d.Id == oldId ? d with { Superseded = true } : d), revision],
+            Traces = Traces.Select(t => t.Drawing == oldId ? t with { Drawing = revision.Id, Review = true } : t).ToArray(),
+            Scales = Scales.Select(s => s.Drawing != oldId ? s : s with
+            {
+                Drawing = revision.Id, Review = true,
+                Calibration = s.Calibration.Ratio is decimal r ? ScalePresets.Calibration(r, paperWidthInches(s.Page)) : s.Calibration
+            }).ToArray()
+        };
+    }
+
     public Estimate Calculate()
     {
         Rules.Require(Id != Guid.Empty && !string.IsNullOrWhiteSpace(Name), "Enter the project name.");
-        Rules.Require(Pages >= 0 && (Pages == 0) == (Drawing == null), "Check the drawing page count.");
-        foreach (var (page, scale) in Scales)
+        Rules.Require(Enum.IsDefined(Units), "Choose imperial or metric units.");
+        Rules.Require(Drawings.Select(d => d.Id).Distinct().Count() == Drawings.Length
+            && Drawings.All(d => d.Id != Guid.Empty && d.Pages > 0 && d.Revision > 0), "Check the drawing list.");
+        HashSet<Guid> scaleIds = new();
+        foreach (var s in Scales)
         {
-            Rules.Require(page >= 1 && page <= Pages, "Invalid calibration page.");
-            _ = scale.Factor;
+            var d = FindDrawing(s.Drawing);
+            Rules.Require(scaleIds.Add(s.Id) && d != null && !d.Superseded && s.Page >= 1 && s.Page <= d.Pages, "Invalid calibration page.");
+            _ = s.Calibration.Factor;
+            if (!s.WholePage)
+            {
+                Rules.Require(s.To is Pt b && s.From!.Value.Distance(b) > 0, "Invalid scale area.");
+                s.From!.Value.Check(); s.To!.Value.Check();
+            }
+        }
+        foreach (var g in Scales.GroupBy(s => (s.Drawing, s.Page)))
+        {
+            Rules.Require(g.Count(s => s.WholePage) <= 1, "A page can have only one page scale.");
+            var areas = g.Where(s => !s.WholePage).ToList();
+            for (int i = 0; i < areas.Count; i++)
+                for (int j = i + 1; j < areas.Count; j++)
+                    Rules.Require(!areas[i].Overlaps(areas[j]), "Scale areas on a page cannot overlap.");
         }
         Measure total = new(0, 0, 0, 0);
         HashSet<Guid> seen = new();
@@ -135,12 +278,13 @@ public record Project
         foreach (var t in Traces)
         {
             Rules.Require(t.Id != Guid.Empty && seen.Add(t.Id), "Repeated measurement ID.");
-            Rules.Require(Scales.ContainsKey(t.Page), "Calibrate this page first.");
-            var q = t.Quantify(Scales[t.Page]);
+            var d = FindDrawing(t.Drawing);
+            Rules.Require(d != null && !d.Superseded && t.Page >= 1 && t.Page <= d.Pages, "A measurement refers to a missing drawing page.");
+            var q = t.Quantify(ScaleFor(t).Calibration);
             // Canonical undirected edges catch reversed and rotated copies.
             var edges = t.Points.Zip(t.Points.Skip(1).Concat(t.Ceiling ? t.Points.Take(1) : []),
                 (a, b) => string.Join("/", new[] { a.ToString(), b.ToString() }.Order(StringComparer.Ordinal)));
-            Rules.Require(shapes.Add($"{t.Page}|{t.Ceiling}|" + string.Join("|", edges.Order(StringComparer.Ordinal))), "This exact trace is already on this page.");
+            Rules.Require(shapes.Add($"{t.Drawing}|{t.Page}|{t.Ceiling}|" + string.Join("|", edges.Order(StringComparer.Ordinal))), "This exact trace is already on this page.");
             total += q;
         }
         return Estimate.For(total, Terms, Profile);

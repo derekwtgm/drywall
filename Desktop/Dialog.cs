@@ -41,6 +41,37 @@ sealed class Dialog : Window
         var box = new TextBox { Text = value?.ToString() ?? "", MaxLength = max };
         Add(box); return box;
     }
+    // A length in any accepted form (8' 6", 8-6, 8.5, 2.6 m). A live line under the box
+    // shows how the text was read in both systems. If the box still holds the value
+    // it was opened with, the exact stored value is kept, so displaying a decimal
+    // as feet-and-inches never changes it by rounding.
+    public TextBox LengthField(string label, decimal? value, UnitSystem units)
+    {
+        Note(label + (units == UnitSystem.Metric ? "  •  metres, or 8' 6\"" : "  •  e.g. 8' 6\", 8-6, 8.5 or 2.6 m"));
+        string shown = value is decimal v ? Units.Length(v, units) : "";
+        var box = new TextBox { Text = shown, MaxLength = 40, Tag = new Remembered(shown, value, units) };
+        Add(box);
+        var echo = new TextBlock { Margin = new(2, 1, 0, 4), FontSize = 12, Foreground = (Brush)FindResource("Grey") };
+        Add(echo);
+        void Show()
+        {
+            try
+            {
+                var feet = Length(box);
+                echo.Text = "= " + Units.Length(feet, UnitSystem.Imperial) + "   (" + Units.Length(feet, UnitSystem.Metric) + ")";
+            }
+            catch (Exception ex) { echo.Text = box.Text.Trim().Length == 0 ? "" : ex.Message; }
+        }
+        box.TextChanged += (_, _) => Show(); Show();
+        return box;
+    }
+    sealed record Remembered(string Shown, decimal? Value, UnitSystem Units);
+    public static decimal Length(TextBox box)
+    {
+        var r = (Remembered)box.Tag;
+        if (box.Text == r.Shown && r.Value is decimal v) return v;
+        return Units.Parse(box.Text, r.Units);
+    }
     public ComboBox Choice(string label, int selected, params string[] options)
     {
         Note(label);

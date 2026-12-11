@@ -66,7 +66,7 @@ public sealed class Store
         Newer(version);
         Rules.Require(version == Version, "Unsupported project database version.");
         Integrity(db, tx);
-        using var columns = Command(db, tx, "SELECT p.id,p.name,p.customer,p.modified,p.data,p.format,d.sha,d.bytes FROM projects p LEFT JOIN drawing d ON d.project=p.id LIMIT 0");
+        using var columns = Command(db, tx, "SELECT p.id,p.name,p.customer,p.modified,p.data,p.format,d.id,d.sha,d.bytes FROM projects p LEFT JOIN drawings d ON d.project=p.id LIMIT 0");
         columns.ExecuteNonQuery();
         using var formats = Command(db, tx, "SELECT count(*) FROM projects WHERE format<>$p0", Format);
         Rules.Require((long)formats.ExecuteScalar()! == 0, "Some projects have an unsupported record format.");
@@ -125,10 +125,11 @@ public sealed class Store
             Rules.Require(version == Version, "No upgrade is available for this project database.");
             Check(db, tx);
             // Every project must still open and calculate before the upgrade is kept.
-            using var all = Command(db, tx, "SELECT p.id,p.data,EXISTS(SELECT 1 FROM drawing d WHERE d.project=p.id) FROM projects p");
-            using var rd = all.ExecuteReader();
-            while (rd.Read()) Parse(Guid.Parse(rd.GetString(0)), rd.GetString(1), rd.GetBoolean(2));
-            rd.Close();
+            var rows = new List<(Guid, string)>();
+            using (var all = Command(db, tx, "SELECT id,data FROM projects"))
+            using (var rd = all.ExecuteReader())
+                while (rd.Read()) rows.Add((Guid.Parse(rd.GetString(0)), rd.GetString(1)));
+            foreach (var (id, data) in rows) Parse(id, data, Stored(db, tx, id));
             tx.Commit();
         }
         catch (Exception ex)
@@ -137,10 +138,19 @@ public sealed class Store
             throw new ArgumentException("The project database could not be upgraded, so it was left exactly as it was. " + ex.Message, ex);
         }
     }
-    static Project Parse(Guid id, string json, bool hasDrawing)
+    static HashSet<Guid> Stored(SqliteConnection db, SqliteTransaction? tx, Guid project)
+    {
+        using var cmd = Command(db, tx, "SELECT id FROM drawings WHERE project=$p0", project.ToString());
+        using var rd = cmd.ExecuteReader();
+        HashSet<Guid> ids = [];
+        while (rd.Read()) ids.Add(Guid.Parse(rd.GetString(0)));
+        return ids;
+    }
+    // Every drawing the project lists must be stored, and nothing else.
+    static Project Parse(Guid id, string json, HashSet<Guid> stored)
     {
         var p = JsonSerializer.Deserialize<Project>(json) ?? throw new ArgumentException("Project record is empty.");
-        Rules.Require(p.Id == id && hasDrawing == (p.Pages > 0), "Project and drawing do not match.");
+        Rules.Require(p.Id == id && stored.SetEquals(p.Drawings.Select(d => d.Id)), "Project and drawings do not match.");
         p.Calculate();
         return p;
     }
@@ -156,13 +166,15 @@ public sealed class Store
     public Project Load(Guid id)
     {
         using var db = Open(FileName, true);
-        using var cmd = Command(db, "SELECT data,EXISTS(SELECT 1 FROM drawing WHERE project=$p0),format FROM projects WHERE id=$p0", id.ToString());
+        using var cmd = Command(db, "SELECT data,format FROM projects WHERE id=$p0", id.ToString());
         using var r = cmd.ExecuteReader();
         Rules.Require(r.Read(), "Project missing.");
-        Rules.Require(r.GetInt32(2) == Format, "This project uses an unsupported record format.");
-        return Parse(id, r.GetString(0), r.GetBoolean(1));
+        Rules.Require(r.GetInt32(1) == Format, "This project uses an unsupported record format.");
+        return Parse(id, r.GetString(0), Stored(db, null, id));
     }
-    public void Save(Project p, Stream? pdf = null)
+    // Saves the project. New drawings are passed with their streams. Stored drawings
+    // the project no longer lists are deleted in the same transaction.
+    public void Save(Project p, params (Guid Id, Stream Pdf)[] added)
     {
         p.Calculate();
         using var db = Open(FileName);
@@ -173,29 +185,36 @@ public sealed class Store
             ON CONFLICT(id) DO UPDATE SET name=$p1,customer=$p2,modified=$p3,data=$p4,format=$p5
             """, key, p.Name, p.Customer, DateTime.UtcNow.ToString("O"), JsonSerializer.Serialize(p), Format);
         cmd.ExecuteNonQuery();
-        if (pdf != null)
+        foreach (var (drawingId, pdf) in added)
         {
+            Rules.Require(p.FindDrawing(drawingId) != null, "Add the drawing to the project before saving it.");
             Rules.Require(pdf.Length is > 4 and <= MaxBytes, "PDF must be 512 MiB or smaller.");
             pdf.Position = 0;
             var sha = Convert.ToHexString(SHA256.HashData(pdf));
             pdf.Position = 0;
-            using var insert = Command(db, tx, "INSERT INTO drawing VALUES($p0,$p1,zeroblob($p2)); SELECT last_insert_rowid();", key, sha, pdf.Length);
+            using var insert = Command(db, tx, "INSERT INTO drawings(id,project,sha,bytes) VALUES($p0,$p1,$p2,zeroblob($p3)); SELECT last_insert_rowid();",
+                drawingId.ToString(), key, sha, pdf.Length);
             var row = (long)insert.ExecuteScalar()!;
-            using var dest = new SqliteBlob(db, "drawing", "bytes", row, false);
+            using var dest = new SqliteBlob(db, "drawings", "bytes", row, false);
             pdf.CopyTo(dest);
             Rules.Require(dest.Position == dest.Length, "PDF copy incomplete.");
         }
-        using var link = Command(db, tx, "SELECT count(*) FROM drawing WHERE project=$p0", key);
-        Rules.Require((long)link.ExecuteScalar()! == (p.Pages > 0 ? 1 : 0), "Drawing missing or already linked.");
+        var stored = Stored(db, tx, p.Id);
+        foreach (var gone in stored.Where(g => p.FindDrawing(g) == null))
+        {
+            using var delete = Command(db, tx, "DELETE FROM drawings WHERE id=$p0 AND project=$p1", gone.ToString(), key);
+            delete.ExecuteNonQuery();
+        }
+        Rules.Require(Stored(db, tx, p.Id).SetEquals(p.Drawings.Select(d => d.Id)), "Drawing missing or already linked.");
         tx.Commit();
     }
-    public void Extract(Guid id, Stream output)
+    public void Extract(Guid project, Guid drawing, Stream output)
     {
         using var db = Open(FileName, true);
-        using var cmd = Command(db, "SELECT rowid,sha FROM drawing WHERE project=$p0", id.ToString());
+        using var cmd = Command(db, "SELECT rowid,sha FROM drawings WHERE project=$p0 AND id=$p1", project.ToString(), drawing.ToString());
         using var rd = cmd.ExecuteReader();
         Rules.Require(rd.Read(), "Drawing missing.");
-        using var blob = new SqliteBlob(db, "drawing", "bytes", rd.GetInt64(0), true);
+        using var blob = new SqliteBlob(db, "drawings", "bytes", rd.GetInt64(0), true);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         byte[] buffer = new byte[81920];
         int n;
@@ -230,7 +249,7 @@ public sealed class Store
             var candidate = new Store(temp, Migrations.Steps, false);
             foreach (var row in candidate.List())
             {
-                if (candidate.Load(row.Id).Pages > 0) candidate.Extract(row.Id, Stream.Null);
+                foreach (var d in candidate.Load(row.Id).Drawings) candidate.Extract(row.Id, d.Id, Stream.Null);
             }
             foreach (var suffix in new[] { "-wal", "-shm", "-journal" })
                 Rules.Require(!File.Exists(target + suffix), "Close all copies and recover the SQLite journal before replacing this database.");

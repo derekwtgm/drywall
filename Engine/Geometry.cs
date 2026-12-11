@@ -6,8 +6,11 @@ public readonly record struct Pt(double X, double Y)
     public double Distance(Pt b) => Math.Sqrt((X - b.X) * (X - b.X) + (Y - b.Y) * (Y - b.Y));
     public void Check() => Rules.Require(X is >= 0 and <= 1000 && Y is >= 0 and <= 100000, "Point outside drawing.");
 }
-public record Calibration(Pt A, Pt B, decimal Feet)
+// Two points on the drawing and the real distance between them in feet.
+// Ratio is set when the scale came from a preset (for example 48 for 1/4" = 1'-0").
+public record Calibration(Pt A, Pt B, decimal Feet, decimal? Ratio = null)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
     public decimal Factor
     {
         get
