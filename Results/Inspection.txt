@@ -1,0 +1,21 @@
+PASS  Portable archive CRCs
+PASS  All 31 staged files byte-identical in ZIP and extracted NSIS payload
+PASS  Internal SHA-256 manifest
+PASS  Windows x64 GUI subsystem
+PASS  402 self-contained bundle entries parsed and checked against declared sizes
+PASS  DrywallEstimatorPro.dll bundled
+PASS  Engine.dll bundled
+PASS  Infrastructure.dll bundled
+PASS  PresentationFramework.dll bundled
+PASS  System.Private.CoreLib.dll bundled
+PASS  pdfium.dll bundled
+PASS  e_sqlite3.dll bundled
+PASS  vcruntime140_cor3.dll bundled
+PASS  PdfSharp.dll bundled
+PASS  Microsoft.Data.Sqlite.dll bundled
+PASS  PDFium x64 SHA-256 matches upstream binary
+PASS  Workflow YAML parsed
+PASS  Samples/Level4-Example.pdf visible totals and cost exclusions
+PASS  Results/TestEstimate.pdf visible totals and cost exclusions
+Windows execution, installation, removal and mouse interaction pending.
+PASS  PowerShell 7.6.0 packaging script parsed on Linux

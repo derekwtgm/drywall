@@ -1,0 +1,73 @@
+PASS  feet per drawing unit = 0.025
+PASS  wall perimeter ft = 44
+PASS  gross wall sq ft = 352
+PASS  door deduction sq ft = 21
+PASS  net walls sq ft = 331
+PASS  ceiling sq ft = 120
+PASS  installed sq ft = 451
+PASS  Level 4 labour sale CAD = 383.35
+PASS  selling subtotal = 383.35
+PASS  unentered costs stay unknown
+PASS  unset tax blocks total
+PASS  4x8 with 10% preliminary = 16
+PASS  purchasable area = 512
+PASS  4x12 at 0% = 10
+PASS  exact sheet multiple = 3
+PASS  two faces opening = 42
+PASS  two faces net = 662
+PASS  wall height = 396
+PASS  recalibrated ceiling = 30
+PASS  diagonal = 5
+PASS  concave polygon = 3
+PASS  Reject crossing polygon
+PASS  Reject zero calibration
+PASS  Reject missing scale
+PASS  Reject reversed duplicate
+PASS  Reject oversized door
+PASS  Reject excessive area
+PASS  Reject three faces
+PASS  Reject negative price
+PASS  Reject 100% margin
+PASS  Reject rate plus material
+PASS  Reject export without tax
+PASS  labour cost = 180.4
+PASS  board cost = 160
+PASS  direct cost = 340.4
+PASS  overhead = 34.04
+PASS  cost = 374.44
+PASS  target margin sale = 468.05
+PASS  profit = 93.61
+PASS  actual margin = 20
+PASS  equivalent markup = 25
+PASS  tax = 23.4
+PASS  customer total = 491.45
+PASS  markup sale = 449.33
+PASS  round half up = 1.01
+PASS  reopen project and recalculate
+PASS  customer index
+PASS  original PDF identical
+PASS  edit persists
+PASS  restore project
+PASS  pre-restore safety copy
+PASS  Reject inconsistent save
+PASS  transaction rolled back
+PASS  Reject changed backup drawing
+PASS  damaged backup leaves projects intact
+PASS  fixed selling rate unaffected by expense = 383.35
+PASS  labour-only excludes boards = 148.83
+PASS  custom 54 inch sheets = 10
+PASS  custom selling rate = 405.9
+PASS  missing board price blocks supply sale
+PASS  missing labour blocks margin sale
+PASS  PDF output
+PASS  PDFium sees two pages
+PASS  4:3 aspect ratio
+PASS  raster budget
+PASS  pixel locations of four reference dots
+PASS  door gap on floor plan only
+PASS  interior blank
+PASS  out of range page blocked
+PASS  corrupt PDF blocked
+PASS  PDF estimate reopens as one page
+71 checks passed | 674 ms | process peak working set 231.5 MiB
+Debian GNU/Linux 13 (trixie) | .NET 10.0.16 | synthetic fixture only

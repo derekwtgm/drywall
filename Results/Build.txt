@@ -1,0 +1,145 @@
+  Determining projects to restore...
+  Restored <source>/Engine/Engine.csproj (in 138 ms).
+  Restored <source>/Desktop/Desktop.csproj (in 248 ms).
+  Restored <source>/Infrastructure/Infrastructure.csproj (in 245 ms).
+  Restored <source>/Checks/Checks.csproj (in 245 ms).
+  Engine -> <source>/Engine/bin/Release/net10.0/Engine.dll
+  Infrastructure -> <source>/Infrastructure/bin/Release/net10.0/Infrastructure.dll
+  Checks -> <source>/Checks/bin/Release/net10.0/Checks.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:05.90
+PASS  feet per drawing unit = 0.025
+PASS  wall perimeter ft = 44
+PASS  gross wall sq ft = 352
+PASS  door deduction sq ft = 21
+PASS  net walls sq ft = 331
+PASS  ceiling sq ft = 120
+PASS  installed sq ft = 451
+PASS  Level 4 labour sale CAD = 383.35
+PASS  selling subtotal = 383.35
+PASS  unentered costs stay unknown
+PASS  unset tax blocks total
+PASS  4x8 with 10% preliminary = 16
+PASS  purchasable area = 512
+PASS  4x12 at 0% = 10
+PASS  exact sheet multiple = 3
+PASS  two faces opening = 42
+PASS  two faces net = 662
+PASS  wall height = 396
+PASS  recalibrated ceiling = 30
+PASS  diagonal = 5
+PASS  concave polygon = 3
+PASS  Reject crossing polygon
+PASS  Reject zero calibration
+PASS  Reject missing scale
+PASS  Reject reversed duplicate
+PASS  Reject oversized door
+PASS  Reject excessive area
+PASS  Reject three faces
+PASS  Reject negative price
+PASS  Reject 100% margin
+PASS  Reject rate plus material
+PASS  Reject export without tax
+PASS  labour cost = 180.4
+PASS  board cost = 160
+PASS  direct cost = 340.4
+PASS  overhead = 34.04
+PASS  cost = 374.44
+PASS  target margin sale = 468.05
+PASS  profit = 93.61
+PASS  actual margin = 20
+PASS  equivalent markup = 25
+PASS  tax = 23.4
+PASS  customer total = 491.45
+PASS  markup sale = 449.33
+PASS  round half up = 1.01
+PASS  reopen project and recalculate
+PASS  customer index
+PASS  original PDF identical
+PASS  edit persists
+PASS  restore project
+PASS  pre-restore safety copy
+PASS  Reject inconsistent save
+PASS  transaction rolled back
+PASS  Reject changed backup drawing
+PASS  damaged backup leaves projects intact
+PASS  fixed selling rate unaffected by expense = 383.35
+PASS  labour-only excludes boards = 148.83
+PASS  custom 54 inch sheets = 10
+PASS  custom selling rate = 405.9
+PASS  missing board price blocks supply sale
+PASS  missing labour blocks margin sale
+PASS  PDF output
+PASS  PDFium sees two pages
+PASS  4:3 aspect ratio
+PASS  raster budget
+PASS  pixel locations of four reference dots
+PASS  door gap on floor plan only
+PASS  interior blank
+PASS  out of range page blocked
+PASS  corrupt PDF blocked
+PASS  PDF estimate reopens as one page
+71 checks passed | 674 ms | process peak working set 231.5 MiB
+Debian GNU/Linux 13 (trixie) | .NET 10.0.16 | synthetic fixture only
+  Engine -> <source>/Engine/bin/Release/net10.0/Engine.dll
+  Infrastructure -> <source>/Infrastructure/bin/Release/net10.0/Infrastructure.dll
+  Desktop -> <source>/Desktop/bin/Release/net10.0-windows/win-x64/DrywallEstimatorPro.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:03.36
+  Engine -> <source>/Engine/bin/Release/net10.0/Engine.dll
+  Infrastructure -> <source>/Infrastructure/bin/Release/net10.0/Infrastructure.dll
+  Desktop -> <source>/Desktop/bin/Release/net10.0-windows/win-x64/DrywallEstimatorPro.dll
+  Desktop -> <publish>/
+MakeNSIS v3.11-1 - Copyright 1999-2025 Contributors
+See the file COPYING for license details.
+Credits can be found in the Users Manual.
+
+Processing script file: "Packaging/Setup.nsi" (UTF8)
+
+Processed 1 file, writing output (x86-unicode):
+
+Output: "<source>/out/DrywallEstimatorPro-0.1.0-Setup.exe"
+Install: 3 pages (192 bytes), 1 section (4120 bytes), 442 instructions (12376 bytes), 213 strings (6808 bytes), 1 language table (270 bytes).
+Uninstall: 2 pages (192 bytes), 1 section (4120 bytes), 92 instructions (2576 bytes), 128 strings (4984 bytes), 1 language table (250 bytes).
+Datablock optimizer saved 1888 bytes (~0.0%).
+
+Using zlib compression.
+
+EXE header size:              136192 / 101888 bytes
+Install code:                   4058 / 22182 bytes
+Install data:               65733712 / 71747577 bytes
+Uninstall code+data:            6656 / 37007 bytes
+CRC (0x9EF921CE):                  4 / 4 bytes
+
+Total size:                 65880622 / 71908658 bytes (91.6%)
+
+7-Zip 25.01 (x64) : Copyright (c) 1999-2025 Igor Pavlov : 2025-08-03
+ 64-bit locale=C.UTF-8 Threads:9 OPEN_MAX:16384, ASM
+
+Scanning the drive for archives:
+1 file, 65880622 bytes (63 MiB)
+
+Extracting archive: out/DrywallEstimatorPro-0.1.0-Setup.exe
+--
+Path = out/DrywallEstimatorPro-0.1.0-Setup.exe
+Type = Nsis
+Physical Size = 65880622
+Method = Deflate
+Solid = -
+Headers Size = 22154
+Embedded Stub Size = 136192
+SubType = NSIS-3 Unicode BadCmd=13
+
+Everything is Ok
+
+Files: 34
+Size:       71720935
+Compressed: 65880622
