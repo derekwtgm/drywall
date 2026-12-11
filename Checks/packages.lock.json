@@ -92,7 +92,7 @@
       "infrastructure": {
         "type": "Project",
         "dependencies": {
-          "Engine": "[0.3.0, )",
+          "Engine": "[0.4.0, )",
           "Microsoft.Data.Sqlite": "[10.0.16, )",
           "PDFsharp": "[6.2.4, 6.2.4]",
           "System.Security.Cryptography.Pkcs": "[10.0.16, )"

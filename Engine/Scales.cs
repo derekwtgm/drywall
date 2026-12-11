@@ -18,7 +18,19 @@ public static class ScalePresets
         new("1:10", 10), new("1:20", 20), new("1:25", 25), new("1:50", 50), new("1:75", 75),
         new("1:100", 100), new("1:200", 200), new("1:250", 250), new("1:500", 500),
     ];
-    public static string Describe(decimal ratio) => All.FirstOrDefault(p => p.Ratio == ratio)?.Label ?? $"1:{ratio:G29}";
+    public static string Describe(decimal ratio)
+    {
+        if (All.FirstOrDefault(p => p.Ratio == ratio)?.Label is string label) return label;
+        // Other architectural scales, e.g. 2" = 1'-0" (1:6) or 1 1/4" = 1'-0", written as found on drawings.
+        if (ratio > 0 && 12 / ratio * 32 is var n && n == decimal.Round(n) && n is > 0 and < 32 * 6)
+        {
+            int whole = (int)(n / 32), num = (int)(n % 32), den = 32;
+            while (num > 0 && num % 2 == 0) { num /= 2; den /= 2; }
+            string inch = num == 0 ? $"{whole}" : whole == 0 ? $"{num}/{den}" : $"{whole} {num}/{den}";
+            return $"{inch}\" = 1'-0\"";
+        }
+        return $"1:{ratio:G29}";
+    }
 
     // A preset scale for a page whose printed width is paperWidthInches. The page is
     // 1,000 drawing units wide, so its full width represents paper inches × ratio.

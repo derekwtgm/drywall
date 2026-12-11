@@ -29,7 +29,7 @@ public partial class Main
         bool editable = drawing != null && !ViewOnly;
         WallButton.IsEnabled = CeilingButton.IsEnabled = editable && Calibrated;
         CheckButton.IsEnabled = editable && Calibrated;
-        CalibrateButton.IsEnabled = PresetButton.IsEnabled = AreaButton.IsEnabled = editable;
+        CalibrateButton.IsEnabled = PresetButton.IsEnabled = AreaButton.IsEnabled = FindScaleButton.IsEnabled = editable;
         Actions.Visibility = mode is Mode.Pan or Mode.Scale or Mode.Area or Mode.Check ? Visibility.Collapsed : Visibility.Visible;
         UndoPoint.Visibility = FinishTrace.Visibility = mode == Mode.MovePoint ? Visibility.Collapsed : Visibility.Visible;
         CloseWall.Visibility = mode == Mode.Wall ? Visibility.Visible : Visibility.Collapsed;
@@ -47,10 +47,11 @@ public partial class Main
             Mode.Ceiling => $"Ceiling   •   {draft.Count} points. Click each corner once, then Finish. Esc cancels.",
             _ when drawing == null => "Add a PDF drawing to start. A project can hold several PDFs.",
             _ when ViewOnly => "Superseded revision   •   view only. Its takeoff moved to the newer revision. Choose another drawing above to measure.",
-            _ when !Calibrated => "Set this page's scale: choose a Scale preset, or Calibrate with two clicks on a known dimension. Wheel zooms. Drag to pan.",
+            _ when !Calibrated => "Set this page's scale: Find scale reads it from the page for you to confirm, or choose a Scale preset, or Calibrate with two clicks on a known dimension. Wheel zooms. Drag to pan.",
             _ => $"Scale: {(ps == null ? "areas only" : Describe(ps.Calibration))}{(current.Areas(sheet, page).Any() ? $"   •   {current.Areas(sheet, page).Count()} scale area(s)" : "")}" +
                  "   •   Check scale against a printed dimension before relying on a page. Drag to pan. Wheel to zoom."
         };
+        if (Snaps) Hint.Text += SnapHint();
     }
     void Begin(Mode next)
     {
@@ -241,9 +242,12 @@ public partial class Main
             Viewport.ScrollToHorizontalOffset(scrollX - delta.X);
             Viewport.ScrollToVerticalOffset(scrollY - delta.Y);
         }
-        else if (rubber != null && draft.Count > 0)
+        else
         {
-            rubber.Points[1] = e.GetPosition(Sheet);
+            var at = e.GetPosition(Sheet);
+            if (rubber != null && draft.Count > 0) rubber.Points[1] = at;
+            Hover(at);
+            if (rubber != null && draft.Count > 0 && hover is Snap s && Snaps) rubber.Points[1] = new(s.At.X * zoom, s.At.Y * zoom);
         }
     }
     void Pick(object sender, MouseButtonEventArgs e)
@@ -251,11 +255,12 @@ public partial class Main
         if (mode == Mode.Pan) { Pan(sender, e); return; }
         if (e.ClickCount > 1) return;
         var a = e.GetPosition(Sheet);
-        Pt pt = new(Math.Clamp(a.X / zoom, 0, 1000), Math.Clamp(a.Y / zoom, 0, ratio * 1000));
+        Pt raw = new(Math.Clamp(a.X / zoom, 0, 1000), Math.Clamp(a.Y / zoom, 0, ratio * 1000));
+        Pt pt = Snapped(raw); // the nearest line end or corner, when snapping is on and one is close
         if (mode == Mode.MovePoint)
         {
             e.Handled = true;
-            Guard(() => PickMovePoint(pt));
+            Guard(() => PickMovePoint(movingPoint == null ? raw : pt));
             return;
         }
         if (draft.Count > 0 && draft[^1].Distance(pt) * zoom < 2) return;
@@ -304,6 +309,7 @@ public partial class Main
             rubber = new Polyline { Points = new() { last, last }, Stroke = Brushes.DarkOrange, StrokeThickness = 2, StrokeDashArray = new() { 3, 2 } };
             Overlay.Children.Add(rubber);
         }
+        DrawAssist();
     }
     void Plot(IEnumerable<Pt> pts, Brush colour, bool fill, bool selected, bool dashed)
     {

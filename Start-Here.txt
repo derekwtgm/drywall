@@ -1,4 +1,4 @@
-DRYWALL ESTIMATOR PRO     0.3.0     WINDOWS 11 x64
+DRYWALL ESTIMATOR PRO     0.4.0     WINDOWS 11 x64
 DEVELOPMENT BUILD   /   11 December 2026
 
 Choose one way to start
@@ -22,13 +22,15 @@ Trace the same room yourself
   7. Press Esc to cancel an unfinished trace or Backspace to undo one point. Select a saved wall or ceiling, choose Move point, click its point, then click the new location. Esc cancels an unfinished move. Page Up and Page Down navigate pages.
   8. Made a mistake? Ctrl+Z (or Undo at the top) reverses the last saved change, including removing a wall or ceiling. Ctrl+Y (or Redo) puts it back. Undo works until you open another project or close the app. Adding, replacing or removing a PDF cannot be undone.
   9. Zoom in on small text: after you stop zooming or panning, the visible part of the page sharpens within a moment.
+  10. Snapping: while tracing, a magenta square (line end) or circle (corner) appears when the pointer is near one, and your click lands exactly there. Hold Alt to place a point freely, or untick Snap. Pages that are pictures (scans) have no lines to snap to.
+  11. Find scale: on a real plan page, choose Find scale. The app reads the scale note and the dimension strings and proposes a scale, with how sure it is and why. Green lines on the page are dimensions that agree, red ones do not. Nothing changes until you choose Use this scale. Then use Check scale anyway.
 
 Start a customer job
   • New project saves the name, site, business and customer information. Project details edits these fields and chooses feet-and-inches or metric display for the project.
   • Lengths can be typed as 8' 6", 8'6, 8-6, 8' 6 1/2", 102", 8.5 (decimal feet), 2.6 m, 260 cm or 2600 mm. In a metric project a plain number means metres. The line under each box shows how your entry was read.
   • Add PDF adds another unlocked PDF (up to 512 MiB each) to the project. Pick the drawing set from the list beside the page arrows.
   • Revised drawings: open the old set and choose Replace with revision. Your measurements and scales move to the same page numbers on the new PDF and are marked ⚠. Check each one against the new drawing, move points if needed, then choose Mark checked. Export asks before including unchecked items. The old PDF stays in the list as a view-only superseded revision; Remove PDF deletes it.
-  • Scale: choose Scale preset and pick the scale from the title block (1/4" = 1'-0", 1:50 and others), or Calibrate with two clicks on a known dimension. A preset is only right if the PDF is at full printed size; half-size or "fit to page" sets need Calibrate.
+  • Scale: choose Find scale first. If it proposes nothing, or you disagree, choose Scale preset and pick the scale from the title block (1/4" = 1'-0", 1:50 and others), or Calibrate with two clicks on a known dimension. A preset is only right if the PDF is at full printed size; half-size or "fit to page" sets need Calibrate.
   • Always use Check scale: click both ends of a printed dimension and enter it. The app shows how far off the scale is and can recalibrate from that dimension.
   • A detail at a different scale on the same page: choose Scale area, click two opposite corners around the detail, name it and set its scale. Anything drawn completely inside uses that scale. A trace may not cross an area's edge.
   • Check overlaps across drawings yourself. Trace only required faces. Do not estimate interiors from a site plan alone.
@@ -45,7 +47,8 @@ Protect your work
   • Both versions use the same local Windows account folder. Press Windows key + R, enter %LOCALAPPDATA%\DrywallEstimatorPro and press Enter to find it.
   • Backup saves all projects and PDFs into one .depbackup file. Store it in a separate protected location. Files are unencrypted. Saving over an older backup replaces it only after the new one is complete and checked.
   • Restore replaces all projects. Choose only your own backup. The prior database is kept as projects.db.<timestamp>.depbackup. Select Projects after restoration. Backups from 0.2.0 and 0.2.1 can be restored and are upgraded automatically.
-  • Upgrading: the first launch of 0.3.0 upgrades your saved projects and first keeps a copy named projects.db.before-v3-<date>.depbackup in the same folder. The status bar shows where. Keep that copy until you have checked a few projects. Older versions cannot open the upgraded database. To go back, install the older version, start it, answer Yes when it offers to restore, and choose the before-v3 copy. Changes made since the upgrade are then lost.
+  • Upgrading from 0.3.0: nothing to do; 0.4.0 saves projects exactly as 0.3.0 did.
+  • Upgrading from 0.2.x: the first launch upgrades your saved projects and first keeps a copy named projects.db.before-v3-<date>.depbackup in the same folder. The status bar shows where. Keep that copy until you have checked a few projects. Older versions cannot open the upgraded database. To go back, install the older version, start it, answer Yes when it offers to restore, and choose the before-v3 copy. Changes made since the upgrade are then lost.
   • If the app cannot open the database, it can offer restore during startup. Keep the database and any journal together if recovery fails.
   • Close the app before uninstalling in Settings > Apps > Installed apps. Uninstall leaves project data in place. Remove the extracted folder to retire a portable copy.
 
