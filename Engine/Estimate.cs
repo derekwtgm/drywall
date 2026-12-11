@@ -31,6 +31,36 @@ public record Trace(Guid Id, int Page, bool Ceiling, Pt[] Points, decimal Height
         Rules.Require(deduction <= gross, "Openings exceed the wall area.");
         return new(qty, gross, deduction, 0);
     }
+    // A wall whose last point repeats its first is a closed room. The repeat is
+    // one corner stored twice, so both copies always move together.
+    public bool Closed => !Ceiling && Points.Length > 2 && Points[0] == Points[^1];
+    // Index of the corner nearest to the click, within tolerance (drawing units), or null.
+    public int? NearestPoint(Pt click, double tolerance)
+    {
+        int? best = null;
+        double nearest = tolerance;
+        int last = Closed ? Points.Length - 1 : Points.Length;
+        for (int i = 0; i < last; i++)
+        {
+            double d = Points[i].Distance(click);
+            if (d >= nearest) continue;
+            nearest = d; best = i;
+        }
+        return best;
+    }
+    // Returns a copy with one corner moved. Openings, height and faces are kept.
+    // Geometry is validated when the project is recalculated.
+    public Trace MovePoint(int index, Pt to)
+    {
+        Rules.Require(index >= 0 && index < Points.Length, "Choose a point on the selected trace.");
+        to.Check();
+        var points = (Pt[])Points.Clone();
+        bool closed = Closed;
+        points[index] = to;
+        if (closed && index == 0) points[^1] = to;
+        if (closed && index == Points.Length - 1) points[0] = to;
+        return this with { Points = points };
+    }
 }
 public record Measure(decimal Length, decimal Gross, decimal Deduction, decimal Ceiling)
 {
@@ -39,7 +69,9 @@ public record Measure(decimal Length, decimal Gross, decimal Deduction, decimal 
     public static Measure operator +(Measure a, Measure b) => new(a.Length + b.Length, a.Gross + b.Gross, a.Deduction + b.Deduction, a.Ceiling + b.Ceiling);
 }
 public enum Pricing { FinishRate, TargetMargin, Markup }
-public record Profile(int Crew = 2, int Low = 12000, int High = 18000, decimal FinishRate = 0.85m);
+// Production is square feet finished per person per week. Blank means unknown:
+// the schedule is then not estimated. Weeks = installed area / (crew × rate).
+public record Profile(int Crew = 2, decimal? LowPerPerson = null, decimal? HighPerPerson = null, decimal FinishRate = 0.85m);
 public record Terms(decimal Width = 4, decimal Length = 8, decimal Waste = 10,
     decimal? SheetCost = null, decimal? LabourCost = null, decimal Overhead = 0, decimal Profit = 0,
     decimal? Tax = null, Pricing Method = Pricing.FinishRate, bool Supply = false)
@@ -69,6 +101,24 @@ public record Project
     public Terms Terms { get; init; } = new();
     public Profile Profile { get; init; } = new();
     public Project Add(Trace t) => this with { Traces = [.. Traces, t] };
+    public Project Replace(Trace t)
+    {
+        Rules.Require(Traces.Any(x => x.Id == t.Id), "That measurement is no longer in the project.");
+        return this with { Traces = Traces.Select(x => x.Id == t.Id ? t : x).ToArray() };
+    }
+    public Project Remove(Guid id)
+    {
+        Rules.Require(Traces.Any(x => x.Id == id), "That measurement is no longer in the project.");
+        return this with { Traces = Traces.Where(x => x.Id != id).ToArray() };
+    }
+    // Moves one corner of a saved trace and checks the whole project still measures.
+    public Project MovePoint(Guid id, int index, Pt to)
+    {
+        var t = Traces.FirstOrDefault(x => x.Id == id) ?? throw new ArgumentException("That measurement is no longer in the project.");
+        var moved = Replace(t.MovePoint(index, to));
+        moved.Calculate();
+        return moved;
+    }
     public Project Calibrate(int page, Calibration scale) => this with { Scales = new(Scales) { [page] = scale } };
     public Estimate Calculate()
     {
@@ -97,7 +147,7 @@ public record Project
     }
 }
 public record Estimate(Measure Area, decimal Sheets, decimal Purchase, decimal FinishSale, decimal? Labour, decimal? Boards,
-    decimal? Direct, decimal? Overhead, decimal? Cost, decimal? Subtotal, decimal? Tax, decimal? Total, decimal FastWeeks, decimal SlowWeeks)
+    decimal? Direct, decimal? Overhead, decimal? Cost, decimal? Subtotal, decimal? Tax, decimal? Total, decimal? FastWeeks, decimal? SlowWeeks)
 {
     public decimal? Profit => Subtotal - Cost;
     public decimal? Margin => Subtotal > 0 ? 100 * Profit / Subtotal : null;
@@ -107,7 +157,10 @@ public record Estimate(Measure Area, decimal Sheets, decimal Purchase, decimal F
     public static Estimate For(Measure area, Terms t, Profile p)
     {
         t.Validate();
-        Rules.Require(p.Crew is > 0 and <= 1000 && p.Low > 0 && p.High >= p.Low, "Check crew size and weekly production range.");
+        Rules.Require(p.Crew is > 0 and <= 1000, "Crew size must be a whole number from 1 to 1,000.");
+        Rules.Require(p.LowPerPerson.HasValue == p.HighPerPerson.HasValue, "Enter both low and high production, or leave both blank.");
+        Rules.Require(p.LowPerPerson is null || p.LowPerPerson > 0 && p.HighPerPerson >= p.LowPerPerson && p.HighPerPerson <= 1000000,
+            "Production must be positive, with high at least equal to low.");
         Rules.Rate(p.FinishRate, "Selling rate");
         decimal a = area.Installed, size = t.Width * t.Length;
         Rules.Require(a >= 0 && area.Net >= 0 && area.Ceiling >= 0, "Check measured area.");
@@ -125,6 +178,7 @@ public record Estimate(Measure Area, decimal Sheets, decimal Purchase, decimal F
             _ => Maybe(cost * (1 + t.Profit / 100))
         };
         var tax = Maybe(sale * t.Tax / 100);
-        return new(area, sheets, size * sheets, rate, labour, boards, direct, oh, cost, sale, tax, sale + tax, a / p.High, a / p.Low);
+        return new(area, sheets, size * sheets, rate, labour, boards, direct, oh, cost, sale, tax, sale + tax,
+            a / (p.Crew * p.HighPerPerson), a / (p.Crew * p.LowPerPerson));
     }
 }

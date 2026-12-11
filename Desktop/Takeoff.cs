@@ -61,25 +61,13 @@ public partial class Main
             SaveMovedPoint(trace, index, point);
             return;
         }
-        double nearest = 12;
-        for (int i = 0; i < trace.Points.Length; i++)
-        {
-            double distance = trace.Points[i].Distance(point) * zoom;
-            if (distance >= nearest) continue;
-            nearest = distance;
-            movingPoint = i;
-        }
+        // 12 screen pixels, converted to drawing units at the current zoom.
+        movingPoint = trace.NearestPoint(point, 12 / zoom);
         Tools(); Draw();
     }
-    void SaveMovedPoint(Trace trace, int index, Pt point)
-    {
-        var points = (Pt[])trace.Points.Clone();
-        bool closedWall = !trace.Ceiling && points[0] == points[^1];
-        points[index] = point;
-        if (closedWall && index == 0) points[^1] = point;
-        if (closedWall && index == points.Length - 1) points[0] = point;
-        Replace(trace with { Points = points }, clear: true);
-    }
+    // The geometry rules live in Engine (Project.MovePoint) and are covered by Checks.
+    void SaveMovedPoint(Trace trace, int index, Pt point) =>
+        Commit(current.MovePoint(trace.Id, index, point), trace.Ceiling ? "Move ceiling point" : "Move wall point", trace.Id, true);
     void Undo(object sender, RoutedEventArgs e)
     {
         if (draft.Count > 0) draft.RemoveAt(draft.Count - 1);
@@ -102,13 +90,17 @@ public partial class Main
         var size = Geometry.Measure(tr.Points, tr.Ceiling, current.Scales[page]);
         if (tr.Ceiling)
         {
-            if (Ask($"Save this ceiling of {size:N2} sq ft?")) Commit(current.Add(tr), tr.Id, true);
+            if (Ask($"Save this ceiling of {size:N2} sq ft?")) Commit(current.Add(tr), "Add ceiling", tr.Id, true);
         }
         else WallForm(tr, true);
     }
     void Shortcut(object sender, KeyEventArgs e)
     {
-        if (busy || drawing == null) return;
+        if (busy) return;
+        bool control = (Keyboard.Modifiers & ModifierKeys.Control) != 0, shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+        if (control && (e.Key == Key.Y || e.Key == Key.Z && shift)) { RedoChange(this, e); e.Handled = true; return; }
+        if (control && e.Key == Key.Z) { UndoChange(this, e); e.Handled = true; return; }
+        if (drawing == null) return;
         switch (e.Key)
         {
             case Key.Escape: ClearDraft(); break;

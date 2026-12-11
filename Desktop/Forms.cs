@@ -21,9 +21,9 @@ public partial class Main
         dlg.Run(() =>
         {
             var changed = p with { Name = name.Text.Trim(), Address = site.Text.Trim(), Customer = customer.Text.Trim(), Contact = contact.Text.Trim(), Company = company.Text.Trim() };
+            if (!fresh) { Commit(changed, "Edit project details", pageless: true); return; }
             store.Save(changed);
-            if (fresh) Reset();
-            current = changed; Refresh();
+            Reset(); current = changed; Refresh();
         });
     }
     void PricingDialog(object sender, RoutedEventArgs e)
@@ -43,14 +43,15 @@ public partial class Main
         var width = d.Field("Board width, ft", t.Width);
         var length = d.Field("Board length, ft", t.Length);
         var waste = d.Field("Waste allowance, %", t.Waste);
-        var crew = d.Field("Finishing crew size", p.Crew);
-        var low = d.Field("Low production, sq ft per crew week", p.Low);
-        var high = d.Field("High production, sq ft per crew week", p.High);
+        d.Note("Schedule: weeks = installed area ÷ (crew size × production per person). Leave both production figures blank to skip the schedule.");
+        var crew = d.Field("Finishing crew size, people", p.Crew);
+        var low = d.Field("Low production, sq ft per person per week", p.LowPerPerson);
+        var high = d.Field("High production, sq ft per person per week", p.HighPerPerson);
         var preview = d.Note("");
         preview.Foreground = (Brush)FindResource("Teal");
         Project Read() => current with
         {
-            Profile = new(Integer(crew), Integer(low), Integer(high), Number(rate)),
+            Profile = new(Integer(crew), Optional(low), Optional(high), Number(rate)),
             Terms = new(Number(width), Number(length), Number(waste), Optional(cost), Optional(labour), Number(overhead),
                 Number(profit), Optional(tax), (Pricing)method.SelectedIndex, scope.SelectedIndex == 1)
         };
@@ -80,7 +81,7 @@ public partial class Main
             box.TextChanged += (_, _) => Preview();
         scope.SelectionChanged += (_, _) => Preview();
         method.SelectionChanged += (_, _) => Mode();
-        Mode(); d.Run(() => Commit(Read()));
+        Mode(); d.Run(() => Commit(Read(), "Change board & pricing", pageless: true));
     }
     void WallForm(Trace t, bool add)
     {
@@ -101,8 +102,8 @@ public partial class Main
         d.Run(() =>
         {
             var changed = t with { Height = Number(height), Sides = sides.SelectedIndex + 1, Openings = openings.ToArray() };
-            if (add) Commit(current.Add(changed), changed.Id, true);
-            else Replace(changed);
+            if (add) Commit(current.Add(changed), "Add wall", changed.Id, true);
+            else Commit(current.Replace(changed), "Edit wall", changed.Id);
         });
     }
     Trace GetWall()
@@ -111,7 +112,6 @@ public partial class Main
         Rules.Require(t != null && !t.Ceiling, "Select a wall in the list for this page.");
         return t!;
     }
-    void Replace(Trace t, bool clear = false) => Commit(current with { Traces = current.Traces.Select(x => x.Id == t.Id ? t : x).ToArray() }, t.Id, clear);
     void Edit(object sender, RoutedEventArgs e) => Guard(() => WallForm(GetWall(), false));
     void AddOpening(object sender, RoutedEventArgs e) => Guard(() =>
     {
@@ -121,13 +121,13 @@ public partial class Main
         var h = d.Field("Opening height, ft");
         var n = d.Field("Number of identical openings", 1);
         d.Note($"Deducted on {t.Sides} face(s). Check that openings fit without overlapping.");
-        d.Run(() => Replace(t with { Openings = [.. t.Openings, new(Number(w), Number(h), Integer(n))] }));
+        d.Run(() => Commit(current.Replace(t with { Openings = [.. t.Openings, new(Number(w), Number(h), Integer(n))] }), "Add opening", t.Id));
     });
     void Remove(object sender, RoutedEventArgs e) => Guard(() =>
     {
         var t = SelectedTrace ?? throw new ArgumentException("Select a trace on this page first.");
-        if (Ask("Remove this measurement and its opening deductions?"))
-            Commit(current with { Traces = current.Traces.Where(a => a.Id != t.Id).ToArray() });
+        if (Ask("Remove this measurement and its opening deductions? Undo (Ctrl+Z) brings it back."))
+            Commit(current.Remove(t.Id), t.Ceiling ? "Remove ceiling" : "Remove wall");
     });
     void Reference()
     {
@@ -144,7 +144,7 @@ public partial class Main
                 var delta = 100 * (f / old.Factor - 1);
                 Rules.Require(Ask($"Linear scale change {delta:+0.00;-0.00;0.00}%. Recalculate all traces on page {page}?"), "Scale unchanged.");
             }
-            Commit(current.Calibrate(page, c), null, true);
+            Commit(current.Calibrate(page, c), $"Calibrate page {page}", null, true);
         })) ClearDraft();
     }
 }

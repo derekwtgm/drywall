@@ -29,7 +29,9 @@ public static class Documents
         }
         g.DrawString(text, f, colour, new XPoint(x, y), right ? XStringFormats.BaseLineRight : XStringFormats.BaseLineLeft);
     }
-    public static void Export(Project p, string file)
+    // Replaces an existing file at that name only once the new estimate is complete.
+    // Pass the project database path in protect so it can never be overwritten.
+    public static void Export(Project p, string file, params string[] protect)
     {
         var e = p.Calculate();
         Rules.Require(e.Area.Installed > 0, "Measure some board area first.");
@@ -70,8 +72,11 @@ public static class Documents
             Label(g, "Subject to site verification and review of the drawings and specifications.", 46, 709, 11, Grey);
             Label(g, "For budgeting only. This estimate does not authorize work.", 46, 728, 11, Grey);
         }
-        using var stream = new FileStream(file, FileMode.CreateNew, FileAccess.ReadWrite);
-        pdf.Save(stream, false);
+        SafeFile.Write(file, temp =>
+        {
+            using var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.ReadWrite);
+            pdf.Save(stream, false);
+        }, protect);
     }
     public static void WriteSample(string file)
     {

@@ -5,4 +5,5 @@
     <PackageReference Include="bblanchon.PDFium.Win32" Version="[161.0.8206]"/>
     <PackageReference Include="bblanchon.PDFium.Linux" Version="[161.0.8206]"/>
   </ItemGroup>
+  <ItemGroup><None Include="Fixtures/**" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
 </Project>
