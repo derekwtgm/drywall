@@ -3,14 +3,16 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Controls;
+using System.Windows.Threading;
 namespace Drywall;
 
 public partial class Main
 {
-    enum Mode { Pan, Scale, Wall, Ceiling, MovePoint }
+    enum Mode { Pan, Scale, Wall, Ceiling, MovePoint, Area, Check }
     Mode mode;
     readonly List<Pt> draft = [];
     int? movingPoint;
+    Scale? pendingArea;   // a new scale area waiting for its two-click calibration
     Point? drag;
     double scrollX, scrollY, zoom = 1;
     bool fitted = true;
@@ -20,35 +22,46 @@ public partial class Main
         if (draft.Count > 0 && !Ask("Discard the unfinished trace? Saved measurements will stay.")) return false;
         ClearDraft(); return true;
     }
-    void ClearDraft() { mode = Mode.Pan; movingPoint = null; draft.Clear(); Tools(); Draw(); }
+    void ClearDraft() { mode = Mode.Pan; movingPoint = null; pendingArea = null; draft.Clear(); Tools(); Draw(); }
+    bool Calibrated => current.PageScale(sheet, page) != null || current.Areas(sheet, page).Any();
     void Tools()
     {
-        bool calibrated = current.Scales.ContainsKey(page);
-        WallButton.IsEnabled = CeilingButton.IsEnabled = calibrated;
-        Actions.Visibility = mode is Mode.Pan or Mode.Scale ? Visibility.Collapsed : Visibility.Visible;
+        bool editable = drawing != null && !ViewOnly;
+        WallButton.IsEnabled = CeilingButton.IsEnabled = editable && Calibrated;
+        CheckButton.IsEnabled = editable && Calibrated;
+        CalibrateButton.IsEnabled = PresetButton.IsEnabled = AreaButton.IsEnabled = editable;
+        Actions.Visibility = mode is Mode.Pan or Mode.Scale or Mode.Area or Mode.Check ? Visibility.Collapsed : Visibility.Visible;
         UndoPoint.Visibility = FinishTrace.Visibility = mode == Mode.MovePoint ? Visibility.Collapsed : Visibility.Visible;
         CloseWall.Visibility = mode == Mode.Wall ? Visibility.Visible : Visibility.Collapsed;
         Sheet.Cursor = mode == Mode.Pan ? Cursors.Hand : Cursors.Cross;
+        var ps = current.PageScale(sheet, page);
         Hint.Text = mode switch
         {
             Mode.MovePoint when movingPoint == null => "Click a point on the selected trace. Esc cancels.",
             Mode.MovePoint => "Click the new location for the highlighted point. Esc cancels.",
-            Mode.Scale => "Click both ends of a known dimension. Enter its length in feet. Esc cancels.",
+            Mode.Scale when pendingArea != null => $"Calibrate \"{pendingArea.Name}\": click both ends of a known dimension inside the area. Esc cancels.",
+            Mode.Scale => "Click both ends of a known dimension. Inside a scale area this sets the area's scale. Esc cancels.",
+            Mode.Area => "Scale area: click two opposite corners of the detail drawn at a different scale. Esc cancels.",
+            Mode.Check => "Check scale: click both ends of a dimension printed on the drawing. Esc cancels.",
             Mode.Wall => $"Wall   •   {draft.Count} points. Finish an open run or close a room. Right-drag to pan.",
             Mode.Ceiling => $"Ceiling   •   {draft.Count} points. Click each corner once, then Finish. Esc cancels.",
-            _ when drawing == null => "Import one multipage PDF per project.",
-            _ when !calibrated => "Calibrate this page first. Wheel zooms. Drag to pan. Use one scale per page.",
-            _ => $"Calibrated   •   {current.Scales[page].Feet:G29} ft reference. Drag to pan. Wheel to zoom. Select a wall to deduct openings."
+            _ when drawing == null => "Add a PDF drawing to start. A project can hold several PDFs.",
+            _ when ViewOnly => "Superseded revision   •   view only. Its takeoff moved to the newer revision. Choose another drawing above to measure.",
+            _ when !Calibrated => "Set this page's scale: choose a Scale preset, or Calibrate with two clicks on a known dimension. Wheel zooms. Drag to pan.",
+            _ => $"Scale: {(ps == null ? "areas only" : Describe(ps.Calibration))}{(current.Areas(sheet, page).Any() ? $"   •   {current.Areas(sheet, page).Count()} scale area(s)" : "")}" +
+                 "   •   Check scale against a printed dimension before relying on a page. Drag to pan. Wheel to zoom."
         };
     }
     void Begin(Mode next)
     {
-        if (drawing == null || !Discard()) return;
+        if (drawing == null || ViewOnly || !Discard()) return;
         mode = next; Tools(); Draw();
     }
     void Calibrate(object sender, RoutedEventArgs e) => Begin(Mode.Scale);
     void Wall(object sender, RoutedEventArgs e) => Begin(Mode.Wall);
     void Ceiling(object sender, RoutedEventArgs e) => Begin(Mode.Ceiling);
+    void NewArea(object sender, RoutedEventArgs e) => Begin(Mode.Area);
+    void CheckScale(object sender, RoutedEventArgs e) => Begin(Mode.Check);
     void StartMovePoint(object sender, RoutedEventArgs e)
     {
         if (SelectedTrace != null) Begin(Mode.MovePoint);
@@ -86,11 +99,13 @@ public partial class Main
             if (pts[^1] != pts[0]) pts.Add(pts[0]);
         }
         if (mode == Mode.Ceiling && pts.Count > 1 && pts[^1] == pts[0]) pts.RemoveAt(pts.Count - 1);
-        var tr = new Trace(Guid.NewGuid(), page, mode == Mode.Ceiling, pts.ToArray(), 0, 1, []);
-        var size = Geometry.Measure(tr.Points, tr.Ceiling, current.Scales[page]);
+        var tr = new Trace(Guid.NewGuid(), page, mode == Mode.Ceiling, pts.ToArray(), 0, 1, [], sheet);
+        var scale = current.ScaleFor(tr);
+        var size = Geometry.Measure(tr.Points, tr.Ceiling, scale.Calibration);
         if (tr.Ceiling)
         {
-            if (Ask($"Save this ceiling of {size:N2} sq ft?")) Commit(current.Add(tr), "Add ceiling", tr.Id, true);
+            if (Ask($"Save this ceiling of {Units.Area(size, U)}?" + (scale.WholePage ? "" : $"\nIt uses the scale of \"{scale.Name}\".")))
+                Commit(current.Add(tr), "Add ceiling", tr.Id, true);
         }
         else WallForm(tr, true);
     }
@@ -104,7 +119,7 @@ public partial class Main
         switch (e.Key)
         {
             case Key.Escape: ClearDraft(); break;
-            case Key.Back when mode is Mode.Scale or Mode.Wall or Mode.Ceiling: Undo(this, e); break;
+            case Key.Back when mode is Mode.Scale or Mode.Wall or Mode.Ceiling or Mode.Area or Mode.Check: Undo(this, e); break;
             case Key.Enter when mode is Mode.Wall or Mode.Ceiling: Finish(this, e); break;
             case Key.PageDown: Next(this, e); break;
             case Key.PageUp: Previous(this, e); break;
@@ -116,21 +131,22 @@ public partial class Main
     async void Next(object sender, RoutedEventArgs e) => await Navigate(page + 1);
     async void GoToPage(object sender, RoutedEventArgs e)
     {
-        var d = new Dialog(this, "Go to page", "Go");
-        var n = d.Field($"Page number, 1 to {current.Pages}", page);
+        if (OpenDrawing is not DrawingFile d) return;
+        var dlg = new Dialog(this, "Go to page", "Go");
+        var n = dlg.Field($"Page number, 1 to {d.Pages}", page);
         int target = page;
-        if (d.Run(() => { target = Dialog.Integer(n); Rules.Require(target > 0 && target <= current.Pages, "Page outside this document."); }))
+        if (dlg.Run(() => { target = Dialog.Integer(n); Rules.Require(target > 0 && target <= d.Pages, "Page outside this document."); }))
             await Navigate(target);
     }
     async Task Navigate(int target)
     {
-        if (target == page || target < 1 || target > current.Pages || !Discard()) return;
+        if (OpenDrawing is not DrawingFile d || target == page || target < 1 || target > d.Pages || !Discard()) return;
         await Run("Rendering page…", () => Turn(target));
     }
     async Task Turn(int target)
     {
         var rendered = await drawing!.Render(target);
-        page = target; Plan.Source = ImageOf(rendered); ratio = rendered.Ratio;
+        page = target; ShowRaster(rendered);
         Refresh(); FitPage();
     }
     void Fit(object sender, RoutedEventArgs e) => FitPage();
@@ -146,7 +162,8 @@ public partial class Main
     {
         Sheet.Width = Math.Max(1, width); Sheet.Height = Sheet.Width * ratio;
         zoom = Sheet.Width / 1000;
-        FitButton.Content = $"Fit  {zoom:P0}"; Draw();
+        FitButton.Content = $"Fit  {zoom:P0}";
+        ClearDetail(); QueueSharpen(); Draw();
     }
     void ZoomIn(object sender, RoutedEventArgs e) => Zoom(1.3, new Point(Viewport.ViewportWidth / 2, Viewport.ViewportHeight / 2));
     void ZoomOut(object sender, RoutedEventArgs e) => Zoom(1 / 1.3, new Point(Viewport.ViewportWidth / 2, Viewport.ViewportHeight / 2));
@@ -154,7 +171,7 @@ public partial class Main
     {
         Zoom(e.Delta > 0 ? 1.2 : 1 / 1.2, e.GetPosition(Viewport)); e.Handled = true;
     }
-    void Zoom(double factor, Point focus)
+    internal void Zoom(double factor, Point focus)
     {
         if (drawing == null) return;
         var pos = Viewport.TranslatePoint(focus, Sheet);
@@ -166,6 +183,50 @@ public partial class Main
         Viewport.ScrollToHorizontalOffset(pos.X * zoom / prev - focus.X);
         Viewport.ScrollToVerticalOffset(pos.Y * zoom / prev - focus.Y);
     }
+
+    // ── Sharp zoom ──
+    // The whole page is rendered once (at most 4,800 px wide). When zoomed in past
+    // that, only the visible window is rendered again at screen resolution, shortly
+    // after zooming or panning stops. Memory depends on the window size, not the zoom.
+    DispatcherTimer? sharpenTimer;
+    int sharpGeneration;
+    void QueueSharpen()
+    {
+        sharpenTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(180), DispatcherPriority.Background, async (_, _) => await Sharpen(), Dispatcher);
+        sharpenTimer.Stop(); sharpenTimer.Start();
+    }
+    void Scrolled(object sender, ScrollChangedEventArgs e) { if (e.HorizontalChange != 0 || e.VerticalChange != 0) QueueSharpen(); }
+    void ClearDetail() { sharpGeneration++; Detail.Source = null; }
+    internal async Task<bool> Sharpen()
+    {
+        sharpenTimer?.Stop();
+        if (drawing == null || baseWidth == 0 || Sheet.Width < 2) return false;
+        double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        double pagePx = Sheet.Width * dpi;
+        if (pagePx <= baseWidth * 1.05) { ClearDetail(); return false; } // the whole-page image is already sharp
+        var tl = Viewport.TranslatePoint(new Point(0, 0), Sheet);
+        var br = Viewport.TranslatePoint(new Point(Viewport.ViewportWidth, Viewport.ViewportHeight), Sheet);
+        double x0 = Math.Max(0, tl.X), y0 = Math.Max(0, tl.Y), x1 = Math.Min(Sheet.Width, br.X), y1 = Math.Min(Sheet.Height, br.Y);
+        if (x1 - x0 < 1 || y1 - y0 < 1) return false;
+        double k = dpi;
+        double area = (x1 - x0) * k * (y1 - y0) * k;
+        if (area > Blueprint.MaxRegionPixels) k *= Math.Sqrt(Blueprint.MaxRegionPixels / area) * 0.99;
+        int pageWidth = (int)Math.Round(Sheet.Width * k);
+        int px = (int)Math.Floor(x0 * k), py = (int)Math.Floor(y0 * k);
+        int pw = Math.Max(1, (int)Math.Ceiling(x1 * k) - px), ph = Math.Max(1, (int)Math.Ceiling(y1 * k) - py);
+        int generation = ++sharpGeneration;
+        var at = (sheet, page);
+        Raster r;
+        try { r = await drawing.RenderRegion(page, pageWidth, px, py, pw, ph); }
+        catch (ArgumentException) { return false; } // drawing closed or region refused: keep the whole-page image
+        if (generation != sharpGeneration || at != (sheet, page)) return false;
+        double toSheet = Sheet.Width / pageWidth;
+        Detail.Source = ImageOf(r);
+        Canvas.SetLeft(Detail, px * toSheet); Canvas.SetTop(Detail, py * toSheet);
+        Detail.Width = pw * toSheet; Detail.Height = ph * toSheet;
+        return true;
+    }
+
     void Pan(object sender, MouseButtonEventArgs e)
     {
         drag = e.GetPosition(Viewport); scrollX = Viewport.HorizontalOffset; scrollY = Viewport.VerticalOffset;
@@ -200,7 +261,12 @@ public partial class Main
         if (draft.Count > 0 && draft[^1].Distance(pt) * zoom < 2) return;
         if (draft.Count >= 3 && pt.Distance(draft[0]) * zoom < 6) pt = draft[0];
         draft.Add(pt); Tools(); Draw();
-        if (mode == Mode.Scale && draft.Count == 2) Guard(Reference);
+        if (draft.Count == 2)
+        {
+            if (mode == Mode.Scale) Guard(Reference);
+            else if (mode == Mode.Area) Guard(AreaForm);
+            else if (mode == Mode.Check) Guard(VerifyScale);
+        }
         e.Handled = true;
     }
     void Draw()
@@ -208,10 +274,27 @@ public partial class Main
         if (Overlay == null) return;
         Overlay.Children.Clear(); rubber = null;
         if (drawing == null) return;
-        if (current.Scales.TryGetValue(page, out var c))
-            Plot([c.A, c.B], Brushes.DarkOrange, false, false, true);
-        foreach (var tr in current.Traces.Where(t => t.Page == page))
-            Plot(tr.Points, tr.Ceiling ? Brushes.RoyalBlue : Brushes.Teal, tr.Ceiling, tr.Id == SelectedTrace?.Id, false);
+        if (current.PageScale(sheet, page) is Scale ps && ps.Calibration.Ratio == null)
+            Plot([ps.Calibration.A, ps.Calibration.B], Brushes.DarkOrange, false, false, true);
+        foreach (var area in current.Areas(sheet, page).Append(pendingArea).OfType<Scale>())
+        {
+            var (a, b) = (area.From!.Value, area.To!.Value);
+            var box = new Rectangle
+            {
+                Width = Math.Abs(b.X - a.X) * zoom, Height = Math.Abs(b.Y - a.Y) * zoom, Stroke = Brushes.Purple,
+                StrokeThickness = area.Id == SelectedArea?.Id ? 3 : 1.5, StrokeDashArray = new() { 6, 3 },
+                Fill = new SolidColorBrush(Color.FromArgb(18, 128, 0, 128))
+            };
+            Canvas.SetLeft(box, Math.Min(a.X, b.X) * zoom); Canvas.SetTop(box, Math.Min(a.Y, b.Y) * zoom);
+            Overlay.Children.Add(box);
+            var label = new TextBlock { Text = $"{area.Name}  •  {(area == pendingArea ? "scale pending" : Describe(area.Calibration))}", Foreground = Brushes.Purple, Background = Brushes.White, FontSize = 12, Padding = new(3, 0, 3, 0) };
+            Canvas.SetLeft(label, Math.Min(a.X, b.X) * zoom + 2); Canvas.SetTop(label, Math.Min(a.Y, b.Y) * zoom + 2);
+            Overlay.Children.Add(label);
+            if (area.Calibration.Ratio == null && area != pendingArea)
+                Plot([area.Calibration.A, area.Calibration.B], Brushes.Purple, false, false, true);
+        }
+        foreach (var tr in current.On(sheet, page))
+            Plot(tr.Points, tr.Review ? Brushes.DarkOrange : tr.Ceiling ? Brushes.RoyalBlue : Brushes.Teal, tr.Ceiling, tr.Id == SelectedTrace?.Id, false);
         if (movingPoint is int index && SelectedTrace is Trace selected)
             Plot([selected.Points[index]], Brushes.DarkOrange, false, true, false);
         if (draft.Count > 0)

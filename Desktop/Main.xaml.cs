@@ -13,20 +13,25 @@ public partial class Main : Window
     readonly Store store;
     readonly History history = new();
     Project current = new();
-    Blueprint? drawing;
+    Blueprint? drawing;   // the open PDF, if any
+    Guid sheet;           // which of the project's drawings is open
     int page = 1;
     double ratio = 1;
-    bool busy;
+    int baseWidth;        // pixel width of the whole-page render
+    bool busy, filling;
     public Main(Store db)
     {
         store = db; InitializeComponent(); Reset();
         if (db.UpgradeCopy != null)
-            Status.Text = $"Saved projects upgraded for version 0.2.1   •   Copy of the earlier database kept at {db.UpgradeCopy}";
+            Status.Text = $"Saved projects upgraded for version 0.3.0   •   Copy of the earlier database kept at {db.UpgradeCopy}";
     }
+    DrawingFile? OpenDrawing => current.FindDrawing(sheet);
+    bool ViewOnly => OpenDrawing?.Superseded == true;
+    UnitSystem U => current.Units;
     void Reset()
     {
-        drawing?.Dispose(); drawing = null; Plan.Source = null;
-        current = new(); page = 1; history.Clear(); UpdateUndo();
+        drawing?.Dispose(); drawing = null; Plan.Source = null; ClearDetail();
+        current = new(); sheet = Guid.Empty; page = 1; history.Clear(); UpdateUndo();
         ClearDraft(); Rows.Items.Clear();
         Work.Visibility = Visibility.Collapsed; Welcome.Visibility = Visibility.Visible;
         ExportButton.IsEnabled = false; Status.Text = "Local storage ready   •   Saved projects are under Projects";
@@ -53,7 +58,7 @@ public partial class Main : Window
     {
         var before = current;
         store.Save(p);
-        if (before.Id == p.Id) history.Record(label, before, p, pageless ? null : page);
+        if (before.Id == p.Id) history.Record(label, before, p, pageless ? null : page, pageless ? null : sheet);
         current = p;
         if (clear) ClearDraft();
         Refresh(select);
@@ -76,7 +81,8 @@ public partial class Main : Window
         try { store.Save(target); }
         catch (Exception ex) { history.Revert(c, undo); UpdateUndo(); Error(ex); return; }
         current = target;
-        if (c.Page is int at && at != page && drawing != null && at <= current.Pages) await Run("Rendering page…", () => Turn(at));
+        if (c.Drawing is Guid d && c.Page is int at && (d != sheet || at != page) && current.FindDrawing(d) is DrawingFile f && at <= f.Pages)
+            await Run("Rendering page…", () => d == sheet ? Turn(at) : Show(d, at));
         else Refresh();
         Status.Text = (undo ? "Undone: " : "Redone: ") + c.Label + "   •   Saved locally";
     }
@@ -85,7 +91,8 @@ public partial class Main : Window
     async Task Example(bool worked)
     {
         if (!Discard()) return;
-        await Run("Loading practice drawing…", () => LoadProject(Documents.Sample(worked), s => { using var f = App.SampleStream(); f.CopyTo(s); }));
+        var p = Documents.Sample(worked);
+        await Run("Loading practice drawing…", () => AddPdf(p, p.Drawings[0], s => { using var f = App.SampleStream(); f.CopyTo(s); }, fresh: true));
     }
     async void Projects(object sender, RoutedEventArgs e)
     {
@@ -112,37 +119,140 @@ public partial class Main : Window
             else Status.Text = "Local projects";
         });
     }
+    static Action<Stream> FromFile(string file) => dest =>
+    {
+        using var input = File.OpenRead(file);
+        Rules.Require(input.Length <= Store.MaxBytes, "Choose a PDF up to 512 MiB.");
+        input.CopyTo(dest);
+    };
+    string? PickPdf()
+    {
+        var pick = new OpenFileDialog { Filter = "PDF drawing|*.pdf" };
+        return pick.ShowDialog(this) == true ? pick.FileName : null;
+    }
+    // Add PDF: another drawing set for this project. Earlier drawings are kept.
     async void Import(object sender, RoutedEventArgs e)
     {
-        if (current.Pages != 0) return;
-        var pick = new OpenFileDialog { Filter = "PDF drawing|*.pdf" };
-        if (pick.ShowDialog(this) != true) return;
-        await Run("Importing drawing and checking page 1…", () => LoadProject(current with { Drawing = Path.GetFileName(pick.FileName) }, dest =>
-        {
-            using var input = File.OpenRead(pick.FileName);
-            Rules.Require(input.Length <= Store.MaxBytes, "Choose a PDF up to 512 MiB.");
-            input.CopyTo(dest);
-        }));
+        if (!Discard() || PickPdf() is not string file) return;
+        await Run("Importing drawing and checking page 1…", () => AddPdf(current, null, FromFile(file), name: Path.GetFileName(file)));
     }
-    async Task LoadProject(Project p, Action<Stream>? import = null)
+    // Stores a new PDF in the project and opens it. fresh: the project itself is new.
+    internal async Task AddPdf(Project p, DrawingFile? listed, Action<Stream> source, bool fresh = false, string? name = null)
     {
-        if (p.Drawing == null) { Reset(); current = p; Refresh(); return; }
-        Blueprint? next = null;
+        Blueprint? next = await Blueprint.Open(source);
         try
         {
-            next = await Blueprint.Open(import ?? (s => store.Extract(p.Id, s)));
             var first = await next.Render(1);
-            if (import != null)
+            DrawingFile d;
+            if (listed != null)
             {
-                p = p with { Pages = next.Count };
-                await Task.Run(() => store.Save(p, next.Bytes));
+                Rules.Require(listed.Pages == next.Count, "Unexpected drawing page count.");
+                d = listed;
             }
-            else Rules.Require(next.Count == p.Pages, "Unexpected drawing page count.");
-            Reset(); current = p; drawing = next; next = null;
-            Plan.Source = ImageOf(first); ratio = first.Ratio;
-            Refresh(); Work.UpdateLayout(); FitPage();
+            else
+            {
+                d = new DrawingFile(Guid.NewGuid(), name ?? "Drawing.pdf", next.Count);
+                p = p.AddDrawing(d);
+            }
+            var bytes = next.Bytes;
+            await Task.Run(() => store.Save(p, (d.Id, bytes)));
+            if (fresh) Reset();
+            history.Clear(); // a stored PDF cannot be undone
+            current = p;
+            Swap(next, d.Id, 1, first); next = null;
+            Status.Text = $"Added {d.Name}   •   {d.Pages} page(s)   •   Undo history starts again after adding a drawing";
         }
         finally { next?.Dispose(); }
+    }
+    // Replace with revision: the takeoff moves to the new PDF and is marked for re-checking.
+    async void Revise(object sender, RoutedEventArgs e)
+    {
+        if (drawing == null || ViewOnly || !Discard() || PickPdf() is not string file) return;
+        await Run("Importing the revision…", () => ReviseWith(FromFile(file), Path.GetFileName(file), confirm: true));
+    }
+    internal async Task ReviseWith(Action<Stream> source, string name, bool confirm)
+    {
+        Blueprint? next = await Blueprint.Open(source);
+        try
+        {
+            var old = OpenDrawing!;
+            var d = new DrawingFile(Guid.NewGuid(), name, next.Count);
+            var bp = next;
+            var p = current.ReplaceDrawing(old.Id, d, pg => bp.PageInches(pg).Width);
+            p.Calculate();
+            int moved = current.Traces.Count(t => t.Drawing == old.Id), scales = current.Scales.Count(s => s.Drawing == old.Id);
+            if (confirm && !Ask($"Replace {old.Name} (rev {old.Revision}, {old.Pages} pages) with {name} ({d.Pages} pages)?\n\n" +
+                $"{moved} measurement(s) and {scales} scale(s) move to the same page numbers on the revision and are marked ⚠ for re-checking. " +
+                "Preset scales are recalculated for the new paper size. The earlier PDF is kept as a superseded revision you can still view.")) return;
+            var target = Math.Min(page, d.Pages);
+            var first = await next.Render(target);
+            var bytes = next.Bytes;
+            await Task.Run(() => store.Save(p, (d.Id, bytes)));
+            history.Clear();
+            current = p; Swap(next, d.Id, target, first); next = null;
+            Status.Text = $"Revision {OpenDrawing!.Revision} added   •   {current.NeedsReview} item(s) to re-check (⚠)   •   Undo history starts again";
+        }
+        finally { next?.Dispose(); }
+    }
+    async void RemovePdf(object sender, RoutedEventArgs e)
+    {
+        if (OpenDrawing is not DrawingFile d || !Discard()) return;
+        try
+        {
+            var p = current.RemoveDrawing(d.Id);
+            if (!Ask($"Remove {d.Name}{(d.Superseded ? " (superseded revision)" : "")} and its scales from this project? This cannot be undone.")) return;
+            store.Save(p); history.Clear(); current = p;
+        }
+        catch (Exception ex) { Error(ex); return; }
+        var other = current.Live.FirstOrDefault() ?? current.Drawings.FirstOrDefault();
+        if (other != null) await Run("Opening drawing…", () => Show(other.Id, 1));
+        else { drawing?.Dispose(); drawing = null; sheet = Guid.Empty; Plan.Source = null; ClearDetail(); Refresh(); }
+    }
+    async Task LoadProject(Project p)
+    {
+        var first = p.Live.FirstOrDefault() ?? p.Drawings.FirstOrDefault();
+        if (first == null) { Reset(); current = p; Refresh(); return; }
+        Blueprint? next = await Blueprint.Open(s => store.Extract(p.Id, first.Id, s));
+        try
+        {
+            Rules.Require(next.Count == first.Pages, "Unexpected drawing page count.");
+            var r = await next.Render(1);
+            Reset(); current = p;
+            Swap(next, first.Id, 1, r); next = null;
+        }
+        finally { next?.Dispose(); }
+    }
+    // Opens another of the project's drawings.
+    async Task Show(Guid id, int target)
+    {
+        var d = current.FindDrawing(id) ?? throw new ArgumentException("That drawing is no longer in the project.");
+        Blueprint? next = await Blueprint.Open(s => store.Extract(current.Id, id, s));
+        try
+        {
+            Rules.Require(next.Count == d.Pages, "Unexpected drawing page count.");
+            var r = await next.Render(Math.Clamp(target, 1, d.Pages));
+            Swap(next, id, Math.Clamp(target, 1, d.Pages), r); next = null;
+        }
+        finally { next?.Dispose(); }
+    }
+    void Swap(Blueprint next, Guid id, int target, Raster first)
+    {
+        if (!ReferenceEquals(drawing, next)) drawing?.Dispose();
+        drawing = next; sheet = id; page = target;
+        ShowRaster(first);
+        ClearDraft();
+        Refresh(); Work.UpdateLayout(); FitPage();
+    }
+    void ShowRaster(Raster r)
+    {
+        ClearDetail();
+        Plan.Source = ImageOf(r); ratio = r.Ratio; baseWidth = r.Width;
+    }
+    async void SheetChosen(object sender, SelectionChangedEventArgs e)
+    {
+        if (filling || (Sheets.SelectedItem as ComboBoxItem)?.Tag is not Guid id || id == sheet) return;
+        if (!Discard()) { Refresh(); return; }
+        await Run("Opening drawing…", () => Show(id, 1));
     }
     async void Backup(object sender, RoutedEventArgs e)
     {
@@ -174,6 +284,7 @@ public partial class Main : Window
         Rules.Require(quote.Total != null, "Set tax and any missing costs under Board & pricing.");
         Rules.Require(quote.Area.Installed > 0, "Measure a wall or ceiling first.");
         Rules.Require(current.Company != "" && current.Customer != "", "Fill in your business and customer names under Project details.");
+        if (current.NeedsReview > 0 && !Ask($"{current.NeedsReview} measurement(s) or scale(s) moved to a revised drawing and are not re-checked yet (marked ⚠). Export anyway?")) return;
         if (!Ask($"Check the scale on each measured page, opening deductions and duplicate views. Export the measured scope for {Cash(quote.Total)} including tax?")) return;
         var d = new SaveFileDialog { Filter = "PDF estimate|*.pdf", FileName = $"Estimate-{DateTime.Now:yyyyMMdd-HHmmss}.pdf" };
         if (d.ShowDialog(this) == true)
@@ -191,42 +302,81 @@ public partial class Main : Window
         panel.Children.Add(r);
     }
     Trace? SelectedTrace => (Rows.SelectedItem as ListBoxItem)?.Tag as Trace;
+    Scale? SelectedArea => (Rows.SelectedItem as ListBoxItem)?.Tag as Scale;
     void Selected(object sender, SelectionChangedEventArgs e)
     {
-        MovePointButton.IsEnabled = SelectedTrace != null;
+        MovePointButton.IsEnabled = SelectedTrace != null && !ViewOnly;
+        CheckedButton.IsEnabled = SelectedTrace?.Review == true || SelectedArea?.Review == true;
         if (mode == Mode.MovePoint) ClearDraft();
         else Draw();
     }
+    bool PageScaleReview => current.PageScale(sheet, page)?.Review == true;
     void Refresh(Guid? select = null)
     {
         var q = current.Calculate(); var a = q.Area; var t = current.Terms;
         Work.Visibility = Visibility.Visible; Welcome.Visibility = Visibility.Collapsed;
         TitleLine.Text = current.Name + (current.Customer.Length > 0 ? "    /    " + current.Customer : "");
-        DrawingLine.Text = current.Drawing ?? "No drawing added";
-        ImportButton.IsEnabled = drawing == null;
+        DrawingLine.Text = current.Drawings.Length == 0 ? "No drawing added"
+            : $"{current.Live.Count()} drawing set(s)" + (current.Drawings.Any(d => d.Superseded) ? $"  •  {current.Drawings.Count(d => d.Superseded)} superseded" : "")
+              + (current.NeedsReview > 0 ? $"  •  ⚠ {current.NeedsReview} to re-check" : "");
+        filling = true;
+        Sheets.Items.Clear();
+        foreach (var d in current.Live.Concat(current.Drawings.Where(d => d.Superseded)))
+        {
+            var item = new ComboBoxItem
+            {
+                Tag = d.Id,
+                Content = d.Superseded ? $"{d.Name}   •   rev {d.Revision}, superseded (view only)" : $"{d.Name}   •   rev {d.Revision}, {d.Pages} p",
+                Foreground = d.Superseded ? Brushes.Gray : (Brush)FindResource("Navy")
+            };
+            Sheets.Items.Add(item);
+            if (d.Id == sheet) Sheets.SelectedItem = item;
+        }
+        filling = false;
+        ReviseButton.IsEnabled = drawing != null && !ViewOnly;
+        RemovePdfButton.IsEnabled = drawing != null;
         Navigation.IsEnabled = drawing != null;
         Empty.Visibility = drawing == null ? Visibility.Visible : Visibility.Collapsed;
         Viewport.Visibility = drawing != null ? Visibility.Visible : Visibility.Hidden;
         ExportButton.IsEnabled = true;
-        PageButton.Content = drawing == null ? "Page" : $"Page {page} / {current.Pages}";
-        Headline.Text = $"{a.Installed:N2} sq ft";
+        PageButton.Content = drawing == null ? "Page" : $"Page {page} / {OpenDrawing?.Pages}";
+        UnitsLabel.Text = $"CAD    /    {(U == UnitSystem.Metric ? "metric" : "feet and inches")}    /    One layer";
+        Headline.Text = Units.Area(a.Installed, U);
         Quantities.Children.Clear();
-        Stat(Quantities, "Wall runs", $"{a.Length:N2} ft");
-        Stat(Quantities, "Gross walls", $"{a.Gross:N2} sq ft");
-        Stat(Quantities, "Openings", $"−{a.Deduction:N2} sq ft");
-        Stat(Quantities, "Net walls", $"{a.Net:N2} sq ft");
-        Stat(Quantities, "Ceilings", $"{a.Ceiling:N2} sq ft");
-        Stat(Quantities, $"Prelim. {t.Width:G29} × {t.Length:G29} ft (+{t.Waste:G29}%)", $"{q.Sheets:N0} sheets", true);
+        Stat(Quantities, "Wall runs", Units.Length(a.Length, U));
+        Stat(Quantities, "Gross walls", Units.Area(a.Gross, U));
+        Stat(Quantities, "Openings", "−" + Units.Area(a.Deduction, U));
+        Stat(Quantities, "Net walls", Units.Area(a.Net, U));
+        Stat(Quantities, "Ceilings", Units.Area(a.Ceiling, U));
+        Stat(Quantities, $"Prelim. {Units.Length(t.Width, UnitSystem.Imperial)} × {Units.Length(t.Length, UnitSystem.Imperial)} (+{t.Waste:G29}%)", $"{q.Sheets:N0} sheets", true);
         Rows.Items.Clear();
-        foreach (var tr in current.Traces.Where(x => x.Page == page))
+        if (PageScaleReview)
         {
-            var u = tr.Quantify(current.Scales[page]);
+            var ps = current.PageScale(sheet, page)!;
+            var row = new ListBoxItem { Tag = ps, Content = $"⚠ Page scale    {Describe(ps.Calibration)}", Foreground = Brushes.DarkOrange, ToolTip = "Moved from the previous revision. Check it, then choose Mark checked." };
+            Rows.Items.Add(row);
+        }
+        foreach (var area in current.Areas(sheet, page))
+        {
+            var row = new ListBoxItem
+            {
+                Tag = area, Foreground = Brushes.Purple,
+                Content = $"{(area.Review ? "⚠ " : "")}Scale area    {area.Name}    {Describe(area.Calibration)}",
+                ToolTip = "Measurements drawn completely inside this rectangle use its scale."
+            };
+            Rows.Items.Add(row); if (area.Id == select) row.IsSelected = true;
+        }
+        foreach (var tr in current.On(sheet, page))
+        {
+            var u = tr.Quantify(current.ScaleFor(tr).Calibration);
             var row = new ListBoxItem
             {
                 Tag = tr,
-                Content = tr.Ceiling ? $"Ceiling    {u.Ceiling:N2} sq ft" : $"Wall    {u.Length:N2} ft × {tr.Height:G29} × {tr.Sides}    |    {u.Net:N2} sf",
-                Foreground = tr.Ceiling ? Brushes.SteelBlue : (Brush)FindResource("Teal"),
-                ToolTip = tr.Ceiling ? "Flat ceiling" : $"{tr.Openings.Sum(o => (long)o.Count)} openings, {u.Deduction:N2} sq ft deducted"
+                Content = (tr.Review ? "⚠ " : "") + (tr.Ceiling ? $"Ceiling    {Units.Area(u.Ceiling, U)}"
+                    : $"Wall    {Units.Length(u.Length, U)} × {Units.Length(tr.Height, U)} × {tr.Sides}    |    {Units.Area(u.Net, U)}"),
+                Foreground = tr.Review ? Brushes.DarkOrange : tr.Ceiling ? Brushes.SteelBlue : (Brush)FindResource("Teal"),
+                ToolTip = (tr.Review ? "Moved from the previous revision. Check it on this drawing, then choose Mark checked.\n" : "")
+                    + (tr.Ceiling ? "Flat ceiling" : $"{tr.Openings.Sum(o => (long)o.Count)} openings, {Units.Area(u.Deduction, U)} deducted")
             };
             Rows.Items.Add(row); if (tr.Id == select) row.IsSelected = true;
         }
@@ -243,62 +393,20 @@ public partial class Main : Window
         Stat(Costs, "Margin / markup", (q.Margin.HasValue ? $"{q.Margin:0.##}%" : "—") + " / " + (q.Markup.HasValue ? $"{q.Markup:0.##}%" : "—"));
         Stat(Costs, "Tax", Cash(q.Tax)); Stat(Costs, "Customer total", Cash(q.Total), true);
         Stat(Costs, $"Schedule • crew of {current.Profile.Crew}", q.FastWeeks is null ? "enter production" : $"{q.FastWeeks:0.##} – {q.SlowWeeks:0.##} weeks");
-        Warning.Text = "Area-based sheet allowance. Verify layout before ordering. " +
+        Warning.Text = (current.NeedsReview > 0 ? $"⚠ {current.NeedsReview} item(s) moved to a revised drawing need re-checking. " : "") +
+            "Area-based sheet allowance. Verify layout before ordering. " + (U == UnitSystem.Metric ? "Rates are per square foot. " : "") +
             (q.Cost == null ? "Enter costs for profit. " : "") + (t.Tax == null ? "Set tax before export. " : "") +
             (q.Profit < 0 ? "Price is below estimated cost." : "");
         Status.Text = "Saved locally   •   " + (t.Method == Pricing.FinishRate ? "Level 4 labour only" : t.Method == Pricing.Markup ? "Cost + markup" : "Target margin") +
             (t.Supply ? "   •   Board supplied" : "   •   Materials excluded");
         UpdateUndo(); Tools(); Draw();
+        CheckedButton.IsEnabled = SelectedTrace?.Review == true || SelectedArea?.Review == true;
+        MovePointButton.IsEnabled = SelectedTrace != null && !ViewOnly;
     }
+    string Describe(Calibration c) => c.Ratio is decimal r ? ScalePresets.Describe(r) : $"{Units.Length(c.Feet, U)} reference";
     static BitmapSource ImageOf(Raster r)
     {
         var image = BitmapSource.Create(r.Width, r.Height, 96, 96, PixelFormats.Bgra32, null, r.Pixels, 4 * r.Width);
         image.Freeze(); return image;
     }
-    internal async Task Smoke(string home)
-    {
-        await LoadProject(Documents.Sample(true), s => { using var f = App.SampleStream(); f.CopyTo(s); });
-        Rules.Require(Plan.Source != null && Rows.Items.Count == 1 && current.Calculate().Area.Installed == 451, "First page smoke failed.");
-        Commit(current with { Terms = current.Terms with { Tax = 0 } }, "Set tax", pageless: true);
-        var id = current.Id; Reset();
-        await LoadProject(store.Load(id));
-        await Turn(2);
-        Rules.Require(page == 2 && SelectedTrace?.Ceiling == true && Plan.Source != null, "Second page smoke failed.");
-        var ceiling = SelectedTrace!;
-        Pt corner = ceiling.Points[0];
-        Pt moved = corner with { X = corner.X + 20 };
-        SaveMovedPoint(ceiling, 0, moved);
-        var updated = store.Load(id);
-        Rules.Require(updated.Traces.Single(t => t.Id == ceiling.Id).Points[0] == moved
-            && updated.Calculate().Area.Ceiling != 120, "Ceiling point edit was not saved.");
-        await Turn(1);
-        var wall = SelectedTrace!;
-        var opening = wall.Openings.Single();
-        SaveMovedPoint(wall, 0, wall.Points[0] with { X = wall.Points[0].X + 10 });
-        var updatedWall = store.Load(id).Traces.Single(t => t.Id == wall.Id);
-        Rules.Require(updatedWall.Points[0] == updatedWall.Points[^1] && updatedWall.Points[0] != wall.Points[0]
-            && updatedWall.Openings.Single() == opening, "Closed wall point edit lost closure or opening deductions.");
-        // Undo and redo a removal, as a user would, and confirm what is saved.
-        var before = store.Load(id).Calculate().Area.Installed;
-        SelectedTraceIs(wall.Id);
-        Commit(current.Remove(wall.Id), "Remove wall");
-        Rules.Require(store.Load(id).Traces.All(t => t.Id != wall.Id) && history.UndoLabel == "Remove wall", "Removing the wall was not saved.");
-        await Step(true);
-        Rules.Require(store.Load(id).Calculate().Area.Installed == before && current.Traces.Any(t => t.Id == wall.Id), "Undo did not restore the removed wall.");
-        await Step(false);
-        Rules.Require(store.Load(id).Traces.All(t => t.Id != wall.Id), "Redo did not remove the wall again.");
-        await Step(true);
-        // Export and back up twice to the same names: the second time must replace the file.
-        string pdf = Path.Combine(home, "estimate.pdf"), backup = Path.Combine(home, "smoke.depbackup");
-        Documents.Export(current, pdf, store.FileName);
-        var first = File.GetLastWriteTimeUtc(pdf);
-        File.SetLastWriteTimeUtc(pdf, first.AddDays(-1));
-        Documents.Export(current, pdf, store.FileName);
-        Rules.Require(File.GetLastWriteTimeUtc(pdf) > first.AddDays(-1), "Export did not replace the existing PDF.");
-        store.Backup(backup);
-        Commit(current with { Name = "Smoke backup two" }, "Rename", pageless: true);
-        store.Backup(backup);
-        Rules.Require(new Store(backup).Load(id).Name == "Smoke backup two", "Backup did not replace the existing file.");
-    }
-    void SelectedTraceIs(Guid id) => Rules.Require(SelectedTrace?.Id == id, "Unexpected selection in smoke test.");
 }

@@ -1,0 +1,307 @@
+PASS  feet per drawing unit = 0.025
+PASS  wall perimeter ft = 44
+PASS  gross wall sq ft = 352
+PASS  door deduction sq ft = 21
+PASS  net walls sq ft = 331
+PASS  ceiling sq ft = 120
+PASS  installed sq ft = 451
+PASS  Level 4 labour sale CAD = 383.35
+PASS  selling subtotal = 383.35
+PASS  unentered costs stay unknown
+PASS  unset tax blocks total
+PASS  4x8 with 10% preliminary = 16
+PASS  purchasable area = 512
+PASS  4x12 at 0% = 10
+PASS  exact sheet multiple = 3
+PASS  two faces opening = 42
+PASS  two faces net = 662
+PASS  wall height = 396
+PASS  recalibrated ceiling = 30
+PASS  diagonal = 5
+PASS  concave polygon = 3
+PASS  Reject crossing polygon
+PASS  Reject zero calibration
+PASS  Reject missing scale
+PASS  Reject reversed duplicate
+PASS  Reject oversized door
+PASS  Reject excessive area
+PASS  Reject three faces
+PASS  Reject negative price
+PASS  Reject 100% margin
+PASS  Reject rate plus material
+PASS  Reject export without tax
+PASS  labour cost = 180.4
+PASS  board cost = 160
+PASS  direct cost = 340.4
+PASS  overhead = 34.04
+PASS  cost = 374.44
+PASS  target margin sale = 468.05
+PASS  profit = 93.61
+PASS  actual margin = 20
+PASS  equivalent markup = 25
+PASS  tax = 23.4
+PASS  customer total = 491.45
+PASS  markup sale = 449.33
+PASS  round half up = 1.01
+PASS  reopen project and recalculate
+PASS  customer index
+PASS  original PDF identical
+PASS  edit persists
+PASS  restore project
+PASS  pre-restore safety copy
+PASS  Reject inconsistent save (drawing listed but never stored)
+PASS  transaction rolled back
+PASS  Reject changed backup drawing
+PASS  damaged backup leaves projects intact
+PASS  fixed selling rate unaffected by expense = 383.35
+PASS  labour-only excludes boards = 148.83
+PASS  custom 54 inch sheets = 10
+PASS  custom selling rate = 405.9
+PASS  missing board price blocks supply sale
+PASS  missing labour blocks margin sale
+PASS  PDF output
+PASS  PDFium sees two pages
+PASS  4:3 aspect ratio
+PASS  raster budget
+PASS  pixel locations of four reference dots
+PASS  door gap on floor plan only
+PASS  interior blank
+PASS  out of range page blocked
+PASS  corrupt PDF blocked
+PASS  PDF estimate reopens as one page
+PASS  blank production leaves schedule unknown
+PASS  2 people at 200 sq ft/person/week, fast weeks = 1.1275
+PASS  2 people at 100 sq ft/person/week, slow weeks = 2.255
+PASS  doubling the crew halves the weeks
+PASS  crew size does not change the price
+PASS  Reject only one production figure
+PASS  Reject low production above high
+PASS  Reject zero crew
+PASS  Reject zero production
+PASS  worked wall is closed
+PASS  nearest point finds the first corner, not its closing copy
+PASS  nearest point ignores clicks beyond tolerance
+PASS  nearest point picks the closer of two corners
+PASS  closed wall: moving first point also moves closing point
+PASS  closed wall: other corners untouched
+PASS  closed wall: opening deduction kept
+PASS  moved closed wall perimeter (4.5 + 10 + 12 + 12.5) = 39
+PASS  moved closed wall gross = 312
+PASS  moved closed wall still deducts the door = 21
+PASS  moved closed wall net = 291
+PASS  ceiling untouched by wall move
+PASS  closed wall: moving closing point also moves first point
+PASS  move returns a copy, original unchanged
+PASS  moved ceiling corner area = 132
+PASS  open wall is not closed
+PASS  open wall: moved end point length (6.25 + 7.5) = 13.75
+PASS  open wall with opening, both sides: deduction kept = 42
+PASS  open wall: first point stays put
+PASS  open wall: moved middle point length (3.75 + 6.25) = 10
+PASS  Reject move making wall shorter than its opening
+PASS  Reject move making the wall cross itself
+PASS  Reject move onto the neighbouring point
+PASS  Reject move to a point index that does not exist
+PASS  Reject move outside the drawing
+PASS  Reject move on a removed trace
+PASS  new history has nothing to undo
+PASS  after removing the wall = 120
+PASS  undo label
+PASS  undo remove wall restores 451 = 451
+PASS  undo restores the same wall and its opening
+PASS  redo is available after undo
+PASS  redo removes the wall again = 120
+PASS  undo remove ceiling = 120
+PASS  a new change clears redo
+PASS  Reject undo when the open project changed outside history
+PASS  mismatched history is cleared, not applied
+PASS  history keeps only the newest steps
+PASS  revert puts a failed undo back
+PASS  Reject history across two projects
+PASS  saved removal = 120
+PASS  saved undo brings the wall back = 451
+PASS  saved redo removes it again = 120
+PASS  export replaces an existing file
+PASS  no temporary files left behind
+PASS  Reject export over the project database
+PASS  Reject export over the database journal
+PASS  database intact after refused export
+PASS  Reject failed write
+PASS  failed write leaves the old file untouched
+PASS  Reject empty write
+PASS  empty write leaves the old file untouched
+PASS  backup replaces an existing backup with current data
+PASS  Reject backup over the live database
+PASS  database intact after refused backup
+SKIP  open-file and read-only overwrite checks run on Windows only
+PASS  fixture is a real 0.2.0 database (version 1, 3 projects)
+PASS  0.2.0 database upgraded from version 1
+PASS  copy kept before upgrading
+PASS  every project row has the new record format
+PASS  all three projects listed
+PASS  upgraded worked example installed sq ft = 451
+PASS  upgraded worked example sheets = 16
+PASS  upgraded worked example price = 383.35
+PASS  upgraded worked example total at 0% tax = 383.35
+PASS  upgraded project keeps all 3 traces and IDs
+PASS  upgraded richer project installed (0.2.0: 563.5) = 563.5
+PASS  upgraded richer project sheets (0.2.0: 20) = 20
+PASS  upgraded richer project subtotal (0.2.0: 584.93) = 584.93
+PASS  upgraded richer project total (0.2.0: 614.18) = 614.18
+PASS  crew 3 at 10,000-15,000 per crew-week becomes 3,333.33-5,000 per person
+PASS  upgraded schedule matches 0.2.0 (0.0376 - 0.0564 weeks) within rounding
+PASS  project without drawing keeps its details
+PASS  upgraded drawing passes checksum, byte length unchanged
+PASS  second open does not upgrade or copy again
+PASS  upgraded project saves and reopens
+PASS  fresh database starts at the current version without a copy
+PASS  fixture file itself never modified
+PASS  Reject upgrade interrupted after changing data
+PASS  upgrade interrupted after changing data: still version 1, no new column, rows identical
+PASS  upgrade interrupted after changing data: database still upgrades normally afterwards
+PASS  Reject upgrade producing an unreadable project
+PASS  upgrade producing an unreadable project: still version 1, no new column, rows identical
+PASS  upgrade producing an unreadable project: database still upgrades normally afterwards
+PASS  Reject upgrade with a missing step
+PASS  upgrade with a missing step: still version 1, no new column, rows identical
+PASS  upgrade with a missing step: database still upgrades normally afterwards
+PASS  Reject upgrade that forgets the record format
+PASS  upgrade that forgets the record format: still version 1, no new column, rows identical
+PASS  upgrade that forgets the record format: database still upgrades normally afterwards
+PASS  Reject upgrade interrupted in the drawings step
+PASS  upgrade interrupted in the drawings step: still version 1, no new column, rows identical
+PASS  upgrade interrupted in the drawings step: database still upgrades normally afterwards
+PASS  Reject database from a newer version
+PASS  newer database left untouched
+PASS  Reject restore a backup from a newer version
+PASS  projects intact after refused newer restore
+PASS  restored 0.2.0 backup: worked example installed = 451
+PASS  restored 0.2.0 backup: all projects present
+PASS  restore leaves the 0.2.0 backup file unchanged
+PASS  restore leaves no stray upgrade copies
+PASS  parse 8.5 = 8.5
+PASS  parse 8' = 8
+PASS  parse 8' 6" = 8.5
+PASS  parse 8'6 = 8.5
+PASS  parse 8'-6" = 8.5
+PASS  parse 8-6 = 8.5
+PASS  parse 8 ft 6 in = 8.5
+PASS  parse 8 feet 6 inches = 8.5
+PASS  parse 102" = 8.5
+PASS  parse 102 in = 8.5
+PASS  parse .5 = 0.5
+PASS  parse 8′ 6″ = 8.5
+PASS  parse 8' 0" = 8
+PASS  parse 0' 6" = 0.5
+PASS  parse 8' 6 1/2" = 8.5416666667
+PASS  parse 8-6-1/2 = 8.5416666667
+PASS  parse 8-6 1/2 = 8.5416666667
+PASS  parse 8'6-1/2" = 8.5416666667
+PASS  parse 8 ft 6 1/2 in = 8.5416666667
+PASS  parse 6 1/2" = 0.5416666666666666666666666667
+PASS  parse 1/2" = 0.0416666666666666666666666667
+PASS  parse 8'' (two single quotes = inches) = 0.6666666666666666666666666667
+PASS  parse 2.6 m (Imperial) = 8.530183727034120734908136483
+PASS  parse 2600 mm (Imperial) = 8.530183727034120734908136483
+PASS  parse 260 cm (Imperial) = 8.530183727034120734908136483
+PASS  parse 2.6 (Metric) = 8.530183727034120734908136483
+PASS  parse 2.6m (Metric) = 8.530183727034120734908136483
+PASS  bare number is decimal feet in an imperial project = 2.6
+PASS  metric project still reads feet-and-inches
+PASS  Reject length ""
+PASS  Reject length "abc"
+PASS  Reject length "8 6"
+PASS  Reject length "8' 14""
+PASS  Reject length "-3"
+PASS  Reject length "0"
+PASS  Reject length "1/0""
+PASS  Reject length "3/2""
+PASS  Reject length "8,5"
+PASS  Reject length "8' 6" 2"
+PASS  Reject length "m"
+PASS  8.5 ft shows as 8' 6"
+PASS  44 ft shows as 44' 0"
+PASS  8' 6 1/2" shows to the 1/16"
+PASS  1/16" shows as 0' 0 1/16"
+PASS  8' 11.99" rounds to 9' 0"
+PASS  8.5 ft shows as 2.59 m
+PASS  451 sq ft shows as 41.90 m²
+PASS  imperial area unchanged
+PASS  8.5 ft round-trips through 8' 6" within 1/32"
+PASS  0.25 ft round-trips through 0' 3" within 1/32"
+PASS  12.345 ft round-trips through 12' 4 1/8" within 1/32"
+PASS  44 ft round-trips through 44' 0" within 1/32"
+PASS  7.0625 ft round-trips through 7' 0 3/4" within 1/32"
+PASS  metric display does not change quantities or price (451, 16, 383.35)
+PASS  1/4" = 1'-0" is 1:48
+PASS  1:50 listed
+PASS  Reject preset with unknown page size
+PASS  PDFium reports letter page as 8.5 × 11 in
+PASS  PDFium reports A4 width as 210 mm
+PASS  1/4" preset measures the 10 ft line as 10 ft
+PASS  1:50 preset measures the 5 m line as 5.00 m
+PASS  test line is where the preset check expects it
+PASS  scale check against the printed 10 ft: 0% off
+PASS  scale check against a wrong 9' 6": 5.26% off
+PASS  Reject scale check with no known length
+PASS  wall inside the detail area uses its scale (2 ft × 8 = 16 sq ft): installed = 467
+PASS  wall outside still uses the page scale: wall runs = 46
+PASS  scale chosen by containment
+PASS  Reject trace crossing the area edge
+PASS  Reject overlapping scale areas
+PASS  Reject area cutting through an existing wall
+PASS  Reject unnamed scale area
+PASS  Reject remove an area that still has a wall inside
+PASS  remove an empty area
+PASS  recalibrate the area changes only the wall inside it = 483
+PASS  Reject move a point across the area edge
+PASS  area works on a page with no page scale = 16
+PASS  Reject trace outside any area on a page with no page scale
+PASS  Reject overlapping areas in saved data
+PASS  second drawing's ceiling adds to the total = 571
+PASS  Reject trace on a drawing that is not in the project
+PASS  Reject trace on a page beyond the drawing
+PASS  Reject removing a drawing that has measurements
+PASS  revision: old drawing kept as superseded, new one live
+PASS  revision: every measurement and scale moved and marked for re-check
+PASS  revision: quantities unchanged until re-checked (451, 16, 383.35)
+PASS  revision: two-click calibrations are kept as they were
+PASS  mark one measurement checked
+PASS  Reject revision with too few pages for the takeoff
+PASS  Reject replacing a superseded drawing
+PASS  Reject measuring on a superseded drawing (its scales moved to the revision)
+PASS  Reject a scale on a superseded drawing in saved data
+PASS  a superseded drawing can be removed
+PASS  revision on larger paper: 1/4" preset recalculated (11 in × 48 / 12) = 44
+PASS  revision keeps the preset ratio
+PASS  two PDFs saved and reopened
+PASS  second PDF identical
+PASS  revision stored alongside the superseded original
+PASS  removing the superseded original deletes its PDF
+PASS  Reject saving a PDF for a drawing the project does not list
+PASS  refused save left the drawings alone
+PASS  backup and restore keep every PDF
+PASS  fixture is a real 0.2.1 database (version 2)
+PASS  0.2.1 database upgraded from version 2, copy kept
+PASS  old single-drawing table replaced
+PASS  0.2.1 project wall runs (0.2.1: 39) = 39
+PASS  0.2.1 project installed (0.2.1: 411) = 411
+PASS  0.2.1 project sheets (0.2.1: 10) = 10
+PASS  0.2.1 project subtotal (0.2.1: 468.93) = 468.93
+PASS  0.2.1 project total (0.2.1: 529.89) = 529.89
+PASS  0.2.1 project schedule unchanged
+PASS  0.2.1 project: one drawing, two page scales, imperial, nothing to re-check
+PASS  0.2.1 project: vertical page 2 calibration kept
+PASS  0.2.1 project: moved corner kept
+PASS  0.2.1 drawing bytes unchanged
+PASS  0.2.1 project without drawing: blank production and 5% tax kept
+PASS  Reject 0.2.1 upgrade interrupted
+PASS  interrupted 0.2.1 upgrade left version 2, old table and rows untouched
+PASS  restore a 0.2.1 backup = 411
+PASS  region matches the same part of a full render (100.0% of pixels)
+PASS  deep zoom: wall line solid across its 100 px thickness
+PASS  deep zoom: crisp edges, white just outside the line
+PASS  deep zoom uses only the region's memory
+PASS  region larger than 16 million pixels refused
+304 checks passed | 624 ms | process peak working set 358.9 MiB
+Ubuntu 24.04.5 LTS | .NET 10.0.16 | synthetic fixture only

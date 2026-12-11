@@ -58,11 +58,11 @@ public static class Documents
             g.DrawRectangle(Pale, 36, 314, 540, 45);
             Label(g, "Drywall scope", 46, 342, 13, Green, true);
             Label(g, "Measured quantity", 566, 342, 12, Green, true, 250, true);
-            Label(g, "Walls after opening deductions", 46, 387, 12, Ink); R($"{e.Area.Net:N2} sq ft", 387);
-            Label(g, "Flat ceilings", 46, 414, 12, Ink); R($"{e.Area.Ceiling:N2} sq ft", 414);
-            Label(g, "Total installed area", 46, 442, 12, Ink, true); R($"{e.Area.Installed:N2} sq ft", 442, true);
+            Label(g, "Walls after opening deductions", 46, 387, 12, Ink); R(Units.Area(e.Area.Net, p.Units), 387);
+            Label(g, "Flat ceilings", 46, 414, 12, Ink); R(Units.Area(e.Area.Ceiling, p.Units), 414);
+            Label(g, "Total installed area", 46, 442, 12, Ink, true); R(Units.Area(e.Area.Installed, p.Units), 442, true);
             Label(g, "Level 4 finishing labour • one layer", 46, 482, 12, Ink, true);
-            Label(g, p.Terms.Supply ? $"Includes board supply ({p.Terms.Width:G29} × {p.Terms.Length:G29} ft). Other materials and hanging excluded." : "All materials and board installation excluded.", 46, 503, 11, Grey, false, 518);
+            Label(g, p.Terms.Supply ? $"Includes board supply ({Units.Length(p.Terms.Width, p.Units)} × {Units.Length(p.Terms.Length, p.Units)}). Other materials and hanging excluded." : "All materials and board installation excluded.", 46, 503, 11, Grey, false, 518);
             g.DrawLine(new XPen(Grey.Color, 0.7), 44, 530, 568, 530);
             Label(g, "Subtotal", 46, 560, 12, Ink); R(cash(e.Subtotal), 560);
             Label(g, $"Tax ({p.Terms.Tax:G29}%)", 46, 589, 12, Ink); R(cash(e.Tax), 589);
@@ -121,12 +121,13 @@ public static class Documents
     }
     public static Project Sample(bool worked)
     {
-        var p = new Project { Name = worked ? "Room 01 • worked example" : "Room 01 • practice", Customer = "Sample customer", Company = "Example Drywall", Drawing = "Practice.pdf", Pages = 2 };
+        var sheet = new DrawingFile(Guid.NewGuid(), "Practice.pdf", 2);
+        var p = new Project { Name = worked ? "Room 01 • worked example" : "Room 01 • practice", Customer = "Sample customer", Company = "Example Drywall", Drawings = [sheet] };
         if (!worked) return p;
         Pt[] v = [new(250, 180), new(730, 180), new(730, 580), new(250, 580)];
         Calibration c = new(v[0], v[1], 12);
-        return p.Calibrate(1, c).Calibrate(2, c)
-            .Add(new(Guid.NewGuid(), 1, false, [.. v, v[0]], 8, 1, [new(3, 7, 1)]))
-            .Add(new(Guid.NewGuid(), 2, true, v, 0, 1, []));
+        return p.Calibrate(sheet.Id, 1, c).Calibrate(sheet.Id, 2, c)
+            .Add(new(Guid.NewGuid(), 1, false, [.. v, v[0]], 8, 1, [new(3, 7, 1)], sheet.Id))
+            .Add(new(Guid.NewGuid(), 2, true, v, 0, 1, [], sheet.Id));
     }
 }

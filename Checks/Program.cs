@@ -18,6 +18,8 @@ void Reject(string label, Action action)
     try { action(); } catch (ArgumentException) { Test("Reject " + label, true); return; }
     Test(label, false);
 }
+Guid D(Project x) => x.Drawings[0].Id;
+Calibration S(Project x, int page) => x.PageScale(D(x), page)!.Calibration;
 var folder = Path.Combine(Path.GetTempPath(), "dep-tests-" + Guid.NewGuid());
 Directory.CreateDirectory(folder);
 try
@@ -27,7 +29,7 @@ try
     if (args.Contains("--sample")) File.Copy(pdf, "Samples/Practice.pdf", true);
     var p = Documents.Sample(true);
     var e = p.Calculate();
-    Eq("feet per drawing unit", p.Scales[1].Factor, .025m);
+    Eq("feet per drawing unit", S(p, 1).Factor, .025m);
     Eq("wall perimeter ft", e.Area.Length, 44);
     Eq("gross wall sq ft", e.Area.Gross, 352);
     Eq("door deduction sq ft", e.Area.Deduction, 21);
@@ -43,11 +45,11 @@ try
     Eq("4x12 at 0%", (p with { Terms = new(4, 12, 0) }).Calculate().Sheets, 10);
     Eq("exact sheet multiple", Estimate.For(new(0, 0, 0, 96), new(Waste: 0), new()).Sheets, 3);
     var wall = p.Traces[0];
-    var two = (wall with { Sides = 2 }).Quantify(p.Scales[1]);
+    var two = (wall with { Sides = 2 }).Quantify(S(p, 1));
     Eq("two faces opening", two.Deduction, 42);
     Eq("two faces net", two.Net, 662);
-    Eq("wall height", (wall with { Height = 9 }).Quantify(p.Scales[1]).Gross, 396);
-    Eq("recalibrated ceiling", p.Calibrate(2, p.Scales[2] with { Feet = 6 }).Calculate().Area.Ceiling, 30);
+    Eq("wall height", (wall with { Height = 9 }).Quantify(S(p, 1)).Gross, 396);
+    Eq("recalibrated ceiling", p.Calibrate(D(p), 2, S(p, 2) with { Feet = 6 }).Calculate().Area.Ceiling, 30);
     Calibration one = new(new(0, 0), new(1, 0), 1);
     Eq("diagonal", Geometry.Measure([new(0, 0), new(3, 4)], false, one), 5);
     Eq("concave polygon", Geometry.Measure([new(0, 0), new(2, 0), new(2, 1), new(1, 1), new(1, 2), new(0, 2)], true, one), 3);
@@ -56,7 +58,7 @@ try
     Reject("missing scale", () => (p with { Scales = [] }).Calculate());
     Reject("reversed duplicate", () => p.Add(wall with { Id = Guid.NewGuid(), Points = wall.Points.Reverse().ToArray() }).Calculate());
     Reject("oversized door", () => (wall with { Openings = [new(3, 9, 1)] }).Quantify(one));
-    Reject("excessive area", () => (wall with { Openings = [new(4, 8, 12)] }).Quantify(p.Scales[1]));
+    Reject("excessive area", () => (wall with { Openings = [new(4, 8, 12)] }).Quantify(S(p, 1)));
     Reject("three faces", () => (wall with { Sides = 3 }).Quantify(one));
     Reject("negative price", () => new Terms(SheetCost: -1).Validate());
     Reject("100% margin", () => new Terms(Profit: 100, Method: Pricing.TargetMargin).Validate());
@@ -79,11 +81,11 @@ try
     Eq("markup sale", (q with { Terms = t with { Method = Pricing.Markup } }).Calculate().Subtotal, 449.33m);
     Eq("round half up", Estimate.Money(1.005m), 1.01m);
     var store = new Store(path);
-    using (var stream = File.OpenRead(pdf)) store.Save(q, stream);
+    using (var stream = File.OpenRead(pdf)) store.Save(q, (D(q), stream));
     var reopened = new Store(path);
     Test("reopen project and recalculate", reopened.Load(p.Id).Calculate() == m);
     Test("customer index", reopened.List().Single().Customer == p.Customer);
-    using var memory = new MemoryStream(); reopened.Extract(p.Id, memory);
+    using var memory = new MemoryStream(); reopened.Extract(p.Id, D(p), memory);
     Test("original PDF identical", File.ReadAllBytes(pdf).SequenceEqual(memory.ToArray()));
     store.Backup(copy);
     store.Save(q with { Name = "Changed" });
@@ -91,7 +93,7 @@ try
     var rollback = Store.Restore(copy, path);
     Test("restore project", store.Load(p.Id).Name == p.Name);
     Test("pre-restore safety copy", new Store(rollback).Load(q.Id).Name == "Changed");
-    Reject("inconsistent save", () => store.Save(q with { Name = "Not saved", Pages = 0, Scales = [], Drawing = null, Traces = [] }));
+    Reject("inconsistent save (drawing listed but never stored)", () => store.Save(q with { Name = "Not saved", Drawings = [.. q.Drawings, new(Guid.NewGuid(), "ghost.pdf", 1)] }));
     Test("transaction rolled back", store.Load(p.Id).Name == p.Name);
     var badBackup = path + ".broken";
     File.Copy(copy, badBackup);
@@ -99,7 +101,7 @@ try
     {
         db.Open();
         using var command = db.CreateCommand();
-        command.CommandText = "UPDATE drawing SET sha='broken'";
+        command.CommandText = "UPDATE drawings SET sha='broken'";
         command.ExecuteNonQuery();
     }
     Reject("changed backup drawing", () => Store.Restore(badBackup, path));
@@ -182,16 +184,16 @@ try
     Test("closed wall: moving closing point also moves first point", movedLast.Traces[0].Points.SequenceEqual(mf.Points));
     Test("move returns a copy, original unchanged", closedWall.Points[0] == new Pt(250, 180) && w0.Calculate().Area.Installed == 451);
     Eq("moved ceiling corner area", w0.MovePoint(ceil.Id, 0, new(250, 100)).Calculate().Area.Ceiling, 132);
-    var open = new Trace(Guid.NewGuid(), 1, false, [new(250, 300), new(500, 300), new(500, 450)], 8, 2, [new(3, 7, 1)]);
+    var open = new Trace(Guid.NewGuid(), 1, false, [new(250, 300), new(500, 300), new(500, 450)], 8, 2, [new(3, 7, 1)], D(w0));
     var withOpen = w0.Add(open);
     Test("open wall is not closed", !open.Closed);
     var movedEnd = withOpen.MovePoint(open.Id, 2, new(500, 600));
-    var oq = movedEnd.Traces[2].Quantify(w0.Scales[1]);
+    var oq = movedEnd.Traces[2].Quantify(S(w0, 1));
     Eq("open wall: moved end point length (6.25 + 7.5)", oq.Length, 13.75m);
     Eq("open wall with opening, both sides: deduction kept", oq.Deduction, 42);
     Test("open wall: first point stays put", movedEnd.Traces[2].Points[0] == open.Points[0]);
-    Eq("open wall: moved middle point length (3.75 + 6.25)", withOpen.MovePoint(open.Id, 1, new(250, 450)).Traces[2].Quantify(w0.Scales[1]).Length, 10);
-    var shortRun = new Trace(Guid.NewGuid(), 1, false, [new(250, 300), new(500, 300)], 8, 1, [new(5, 7, 1)]);
+    Eq("open wall: moved middle point length (3.75 + 6.25)", withOpen.MovePoint(open.Id, 1, new(250, 450)).Traces[2].Quantify(S(w0, 1)).Length, 10);
+    var shortRun = new Trace(Guid.NewGuid(), 1, false, [new(250, 300), new(500, 300)], 8, 1, [new(5, 7, 1)], D(w0));
     Reject("move making wall shorter than its opening", () => w0.Add(shortRun).MovePoint(shortRun.Id, 1, new(300, 300)));
     Reject("move making the wall cross itself", () => w0.MovePoint(closedWall.Id, 0, new(800, 400)));
     Reject("move onto the neighbouring point", () => w0.MovePoint(closedWall.Id, 0, closedWall.Points[1]));
@@ -229,7 +231,7 @@ try
     Reject("history across two projects", () => new History().Record("x", w0, Documents.Sample(true)));
     // Undo through the real store, as the app does it.
     var undoDb = new Store(Path.Combine(folder, "undo.db"));
-    using (var s0 = File.OpenRead(pdf)) undoDb.Save(w0, s0);
+    using (var s0 = File.OpenRead(pdf)) undoDb.Save(w0, (D(w0), s0));
     var h4 = new History();
     undoDb.Save(removedWall); h4.Record("Remove wall", w0, removedWall, 1);
     Eq("saved removal", undoDb.Load(w0.Id).Calculate().Area.Installed, 120);
@@ -312,10 +314,10 @@ try
     Test("upgraded schedule matches 0.2.0 (0.0376 - 0.0564 weeks) within rounding",
         Math.Abs(fq.FastWeeks!.Value - 0.0375666666666666666666666667m) < 0.000001m && Math.Abs(fq.SlowWeeks!.Value - 0.056350m) < 0.000001m);
     var bare = up.Load(bareId);
-    Test("project without drawing keeps its details", bare.Customer == "Client Ltd" && bare.Contact == "555-0100" && bare.Address == "1 Main St" && bare.Company == "Example Drywall" && bare.Pages == 0);
+    Test("project without drawing keeps its details", bare.Customer == "Client Ltd" && bare.Contact == "555-0100" && bare.Address == "1 Main St" && bare.Company == "Example Drywall" && bare.Drawings.Length == 0);
     using (var drawingCopy = new MemoryStream())
     {
-        up.Extract(fullId, drawingCopy);
+        up.Extract(fullId, D(full), drawingCopy);
         Test("upgraded drawing passes checksum, byte length unchanged", drawingCopy.Length == 36351
             && Convert.ToHexString(SHA256.HashData(drawingCopy.ToArray())) == "DFFE79728C43FC38104908987FB55478B0A67E1273457F3CD8CC9CBB4204F779");
     }
@@ -342,10 +344,11 @@ try
         using var c = db.CreateCommand(); c.Transaction = tx; c.CommandText = "UPDATE projects SET data='{}' WHERE id='11111111-1111-1111-1111-111111111111'"; c.ExecuteNonQuery();
     })]);
     RollsBack("upgrade with a missing step", []);
-    RollsBack("upgrade that forgets the record format", [new(2, "incomplete", (db, tx) =>
+    RollsBack("upgrade that forgets the record format", [new(2, "real", Migrations.ToVersion2), new(3, "incomplete", (db, tx) =>
     {
-        using var c = db.CreateCommand(); c.Transaction = tx; c.CommandText = "ALTER TABLE projects ADD COLUMN format INTEGER NOT NULL DEFAULT 1"; c.ExecuteNonQuery();
+        using var c = db.CreateCommand(); c.Transaction = tx; c.CommandText = "CREATE TABLE drawings(id TEXT PRIMARY KEY,project TEXT,sha TEXT,bytes BLOB)"; c.ExecuteNonQuery();
     })]);
+    RollsBack("upgrade interrupted in the drawings step", [new(2, "real", Migrations.ToVersion2), new(3, "interrupted", (db, tx) => { Migrations.ToVersion3(db, tx); throw new InvalidOperationException("simulated crash"); })]);
 
     // A database from a newer version must be refused without changes.
     var newer = Path.Combine(folder, "newer.db"); File.Copy(upgraded, newer);
@@ -363,6 +366,207 @@ try
     Test("restored 0.2.0 backup: all projects present", restored.List().Count == 3 && restored.UpgradedFrom == 0);
     Test("restore leaves the 0.2.0 backup file unchanged", Rows(oldBackup) == originalRows && (long)Raw(oldBackup, "PRAGMA user_version")! == 1);
     Test("restore leaves no stray upgrade copies", !Directory.GetFiles(folder, "test.db.*.new*").Any() && !Directory.GetFiles(folder, "*.new.before-*").Any());
+
+    // ───────────── 0.3.0: feet-and-inches and metric input ─────────────
+    const UnitSystem Imp = UnitSystem.Imperial, Met = UnitSystem.Metric;
+    foreach (var (text, feet) in new (string, decimal)[] {
+        ("8.5", 8.5m), ("8'", 8), ("8' 6\"", 8.5m), ("8'6", 8.5m), ("8'-6\"", 8.5m), ("8-6", 8.5m), ("8 ft 6 in", 8.5m),
+        ("8 feet 6 inches", 8.5m), ("102\"", 8.5m), ("102 in", 8.5m), (".5", .5m), ("8′ 6″", 8.5m), ("8' 0\"", 8), ("0' 6\"", .5m) })
+        Eq($"parse {text}", Units.Parse(text, Imp), feet);
+    foreach (var text in new[] { "8' 6 1/2\"", "8-6-1/2", "8-6 1/2", "8'6-1/2\"", "8 ft 6 1/2 in" })
+        Eq($"parse {text}", decimal.Round(Units.Parse(text, Imp), 10), decimal.Round(8 + 6.5m / 12, 10));
+    Eq("parse 6 1/2\"", Units.Parse("6 1/2\"", Imp), 6.5m / 12);
+    Eq("parse 1/2\"", Units.Parse("1/2\"", Imp), .5m / 12);
+    Eq("parse 8'' (two single quotes = inches)", Units.Parse("8''", Imp), 8m / 12);
+    decimal m26 = 2.6m / 0.3048m;
+    foreach (var (text, system) in new[] { ("2.6 m", Imp), ("2600 mm", Imp), ("260 cm", Imp), ("2.6", Met), ("2.6m", Met) })
+        Eq($"parse {text} ({system})", Units.Parse(text, system), m26);
+    Eq("bare number is decimal feet in an imperial project", Units.Parse("2.6", Imp), 2.6m);
+    Test("metric project still reads feet-and-inches", Units.Parse("8' 6\"", Met) == 8.5m);
+    foreach (var bad in new[] { "", "abc", "8 6", "8' 14\"", "-3", "0", "1/0\"", "3/2\"", "8,5", "8' 6\" 2", "m" })
+        Reject($"length \"{bad}\"", () => Units.Parse(bad, Imp));
+    Test("8.5 ft shows as 8' 6\"", Units.Length(8.5m, Imp) == "8' 6\"");
+    Test("44 ft shows as 44' 0\"", Units.Length(44, Imp) == "44' 0\"");
+    Test("8' 6 1/2\" shows to the 1/16\"", Units.Length(8 + 6.5m / 12, Imp) == "8' 6 1/2\"");
+    Test("1/16\" shows as 0' 0 1/16\"", Units.Length(1m / 192, Imp) == "0' 0 1/16\"");
+    Test("8' 11.99\" rounds to 9' 0\"", Units.Length(8 + 11.99m / 12, Imp) == "9' 0\"");
+    Test("8.5 ft shows as 2.59 m", Units.Length(8.5m, Met) == "2.59 m");
+    Test("451 sq ft shows as 41.90 m²", Units.Area(451, Met) == "41.90 m²");
+    Test("imperial area unchanged", Units.Area(451, Imp) == "451.00 sq ft");
+    foreach (var x in new[] { 8.5m, 0.25m, 12.345m, 44m, 7.0625m })
+        Test($"{x} ft round-trips through {Units.Length(x, Imp)} within 1/32\"", Math.Abs(Units.Parse(Units.Length(x, Imp), Imp) - x) <= 1m / 384);
+    var metricExample = (p with { Units = Met }).Calculate();
+    Test("metric display does not change quantities or price (451, 16, 383.35)",
+        metricExample.Area.Installed == 451 && metricExample.Sheets == 16 && metricExample.FinishSale == 383.35m);
+
+    // ───────────── 0.3.0: scale presets and verification ─────────────
+    Test("1/4\" = 1'-0\" is 1:48", ScalePresets.All.Single(x => x.Label == "1/4\" = 1'-0\"").Ratio == 48 && ScalePresets.Describe(48) == "1/4\" = 1'-0\"");
+    Test("1:50 listed", ScalePresets.All.Any(x => x.Ratio == 50) && ScalePresets.Describe(50) == "1:50");
+    Reject("preset with unknown page size", () => ScalePresets.Calibration(48, 0));
+    var scaled = Path.Combine(folder, "scaled.pdf");
+    using (var doc = new PdfSharp.Pdf.PdfDocument())
+    {
+        var letter = doc.AddPage(); letter.Width = PdfSharp.Drawing.XUnit.FromPoint(612); letter.Height = PdfSharp.Drawing.XUnit.FromPoint(792);
+        using (var g = PdfSharp.Drawing.XGraphics.FromPdfPage(letter))
+            g.DrawLine(new PdfSharp.Drawing.XPen(PdfSharp.Drawing.XColors.Black, 3), 72, 400, 72 + 180, 400); // 2.5" = 10 ft at 1/4"
+        var a4 = doc.AddPage(); a4.Width = PdfSharp.Drawing.XUnit.FromMillimeter(210); a4.Height = PdfSharp.Drawing.XUnit.FromMillimeter(297);
+        using (var g = PdfSharp.Drawing.XGraphics.FromPdfPage(a4))
+            g.DrawLine(new PdfSharp.Drawing.XPen(PdfSharp.Drawing.XColors.Black, 3), 72, 400, 72 + 100 / 25.4 * 72, 400); // 100 mm = 5 m at 1:50
+        doc.Save(scaled);
+    }
+    using (var sheet = await Blueprint.Open(x => { using var f = File.OpenRead(scaled); f.CopyTo(x); }))
+    {
+        var (lw, lh) = sheet.PageInches(1);
+        Test("PDFium reports letter page as 8.5 × 11 in", lw == 8.5m && lh == 11m);
+        var aw = sheet.PageInches(2).Width;
+        Test("PDFium reports A4 width as 210 mm", Math.Abs(aw * 25.4m - 210) < 0.01m);
+        var quarter = ScalePresets.Calibration(48, lw);
+        Pt At(double xPts, double pageWidthPts) => new(xPts / pageWidthPts * 1000, 400 / pageWidthPts * 1000);
+        decimal tenFeet = Geometry.Measure([At(72, 612), At(252, 612)], false, quarter);
+        Test($"1/4\" preset measures the 10 ft line as {tenFeet:0.####} ft", Math.Abs(tenFeet - 10) < 0.0001m);
+        double a4pts = (double)aw * 72;
+        decimal fiveMetres = Geometry.Measure([At(72, a4pts), At(72 + 100 / 25.4 * 72, a4pts)], false, ScalePresets.Calibration(50, aw));
+        Test($"1:50 preset measures the 5 m line as {Units.Length(fiveMetres, Met)}", Math.Abs(fiveMetres * 0.3048m - 5) < 0.001m);
+        var page1 = await sheet.Render(1);
+        Test("test line is where the preset check expects it", page1.Pixels[((int)(400.0 / 792 * page1.Height) * page1.Width + (int)(150.0 / 612 * page1.Width)) * 4] < 80);
+        var check = ScaleCheck.Of(quarter, At(72, 612), At(252, 612), 10);
+        Test("scale check against the printed 10 ft: 0% off", check.PercentOff == 0);
+        var wrong = ScaleCheck.Of(quarter, At(72, 612), At(252, 612), 9.5m);
+        Test($"scale check against a wrong 9' 6\": {wrong.PercentOff}% off", wrong.PercentOff == 5.26m);
+        Reject("scale check with no known length", () => ScaleCheck.Of(quarter, At(72, 612), At(252, 612), 0));
+    }
+
+    // ───────────── 0.3.0: several scales on one page ─────────────
+    Guid sd = D(p);
+    Scale detail = new(Guid.NewGuid(), sd, 1, "Detail 3", new(new(800, 600), new(900, 600), 2), new(800, 600), new(990, 740));
+    var withArea = p.AddScaleArea(detail);
+    var inDetail = new Trace(Guid.NewGuid(), 1, false, [new(820, 620), new(920, 620)], 8, 1, [], sd);
+    var dq = withArea.Add(inDetail).Calculate();
+    Eq("wall inside the detail area uses its scale (2 ft × 8 = 16 sq ft): installed", dq.Area.Installed, 467);
+    Eq("wall outside still uses the page scale: wall runs", dq.Area.Length, 46);
+    Test("scale chosen by containment", withArea.ScaleFor(inDetail).Id == detail.Id && withArea.ScaleFor(p.Traces[0]).WholePage);
+    Reject("trace crossing the area edge", () => withArea.Add(new Trace(Guid.NewGuid(), 1, false, [new(700, 620), new(850, 620)], 8, 1, [], sd)).Calculate());
+    Reject("overlapping scale areas", () => withArea.AddScaleArea(detail with { Id = Guid.NewGuid(), Name = "Other", From = new(900, 700), To = new(995, 745) }));
+    Reject("area cutting through an existing wall", () => p.AddScaleArea(detail with { From = new(700, 500), To = new(990, 740) }));
+    Reject("unnamed scale area", () => p.AddScaleArea(detail with { Name = " " }));
+    var placedA = withArea.Add(inDetail);
+    Reject("remove an area that still has a wall inside", () => placedA.RemoveScaleArea(detail.Id));
+    Test("remove an empty area", withArea.RemoveScaleArea(detail.Id).Scales.Length == 2);
+    Eq("recalibrate the area changes only the wall inside it",
+        placedA.Recalibrate(detail.Id, detail.Calibration with { Feet = 4 }).Calculate().Area.Installed, 483);
+    Reject("move a point across the area edge", () => placedA.MovePoint(inDetail.Id, 1, new(700, 620)));
+    var areaOnly = p with { Scales = [detail], Traces = [inDetail] };
+    Eq("area works on a page with no page scale", areaOnly.Calculate().Area.Gross, 16);
+    Reject("trace outside any area on a page with no page scale", () => areaOnly.Add(p.Traces[0]).Calculate());
+    Reject("overlapping areas in saved data", () => (p with { Scales = [.. p.Scales, detail, detail with { Id = Guid.NewGuid() }] }).Calculate());
+
+    // ───────────── 0.3.0: several PDFs per project, revisions ─────────────
+    var second = new DrawingFile(Guid.NewGuid(), "Addendum.pdf", 3);
+    var multi = p.AddDrawing(second).Calibrate(second.Id, 3, new(new(250, 180), new(730, 180), 12))
+        .Add(p.Traces[1] with { Id = Guid.NewGuid(), Drawing = second.Id, Page = 3 });
+    Eq("second drawing's ceiling adds to the total", multi.Calculate().Area.Installed, 571);
+    Reject("trace on a drawing that is not in the project", () => p.Add(p.Traces[0] with { Id = Guid.NewGuid(), Drawing = Guid.NewGuid() }).Calculate());
+    Reject("trace on a page beyond the drawing", () => multi.Add(p.Traces[1] with { Id = Guid.NewGuid(), Drawing = second.Id, Page = 4 }).Calculate());
+    Reject("removing a drawing that has measurements", () => multi.RemoveDrawing(second.Id));
+    var revision = new DrawingFile(Guid.NewGuid(), "Practice rev B.pdf", 2);
+    var revised = p.ReplaceDrawing(sd, revision, _ => 999);
+    var rq = revised.Calculate();
+    Test("revision: old drawing kept as superseded, new one live", revised.FindDrawing(sd)!.Superseded && !revised.FindDrawing(revision.Id)!.Superseded
+        && revised.FindDrawing(revision.Id)!.Revision == 2 && revised.FindDrawing(revision.Id)!.Replaces == sd);
+    Test("revision: every measurement and scale moved and marked for re-check", revised.Traces.All(t => t.Drawing == revision.Id && t.Review)
+        && revised.Scales.All(x => x.Drawing == revision.Id && x.Review) && revised.NeedsReview == 4);
+    Test("revision: quantities unchanged until re-checked (451, 16, 383.35)", rq.Area.Installed == 451 && rq.Sheets == 16 && rq.FinishSale == 383.35m);
+    Test("revision: two-click calibrations are kept as they were", S(revised with { Drawings = [revised.FindDrawing(revision.Id)!] }, 1) == S(p, 1));
+    var checkedOne = revised.MarkChecked(revised.Traces[0].Id);
+    Test("mark one measurement checked", checkedOne.NeedsReview == 3 && !checkedOne.Traces[0].Review);
+    Reject("revision with too few pages for the takeoff", () => p.ReplaceDrawing(sd, revision with { Pages = 1 }, _ => 1));
+    Reject("replacing a superseded drawing", () => revised.ReplaceDrawing(sd, new(Guid.NewGuid(), "x.pdf", 2), _ => 1));
+    Reject("measuring on a superseded drawing (its scales moved to the revision)", () => revised.Add(p.Traces[0] with { Id = Guid.NewGuid() }).Calculate());
+    Reject("a scale on a superseded drawing in saved data", () => (revised with { Scales = [.. revised.Scales, new Scale(Guid.NewGuid(), sd, 1, "Page", S(p, 1))] }).Calculate());
+    Test("a superseded drawing can be removed", revised.RemoveDrawing(sd).Drawings.Length == 1 && revised.RemoveDrawing(sd).Calculate().Area.Installed == 451);
+    var presetPage = p.Calibrate(sd, 1, ScalePresets.Calibration(48, 8.5m));
+    var presetRevised = presetPage.ReplaceDrawing(sd, revision, page => page == 1 ? 11 : 8.5m);
+    Eq("revision on larger paper: 1/4\" preset recalculated (11 in × 48 / 12)", presetRevised.PageScale(revision.Id, 1)!.Calibration.Feet, 44);
+    Test("revision keeps the preset ratio", presetRevised.PageScale(revision.Id, 1)!.Calibration.Ratio == 48);
+    // Through the real store: two PDFs, a revision, removing a drawing.
+    var multiDb = new Store(Path.Combine(folder, "multi.db"));
+    long Blobs() => (long)Raw(multiDb.FileName, "SELECT count(*) FROM drawings")!;
+    using (var a = File.OpenRead(pdf)) using (var b = File.OpenRead(scaled))
+        multiDb.Save(multi with { Drawings = [p.Drawings[0], second with { Pages = 2 }], Traces = [.. p.Traces], Scales = [.. p.Scales] }, (sd, a), (second.Id, b));
+    var two2Db = multiDb.Load(p.Id);
+    Test("two PDFs saved and reopened", two2Db.Drawings.Length == 2 && Blobs() == 2);
+    using (var copy2 = new MemoryStream()) { multiDb.Extract(p.Id, second.Id, copy2); Test("second PDF identical", copy2.ToArray().SequenceEqual(File.ReadAllBytes(scaled))); }
+    var revisedDb = two2Db.ReplaceDrawing(sd, revision, _ => 1000m / 72);
+    using (var r2 = File.OpenRead(pdf)) multiDb.Save(revisedDb, (revision.Id, r2));
+    Test("revision stored alongside the superseded original", Blobs() == 3 && multiDb.Load(p.Id).NeedsReview == 4);
+    multiDb.Save(multiDb.Load(p.Id).RemoveDrawing(sd));
+    Test("removing the superseded original deletes its PDF", Blobs() == 2 && multiDb.Load(p.Id).Calculate().Area.Installed == 451);
+    Reject("saving a PDF for a drawing the project does not list", () => { using var x = File.OpenRead(pdf); multiDb.Save(multiDb.Load(p.Id), (Guid.NewGuid(), x)); });
+    Test("refused save left the drawings alone", Blobs() == 2);
+    var multiBackup = Path.Combine(folder, "multi.depbackup");
+    multiDb.Backup(multiBackup);
+    var multiRestoreTarget = Path.Combine(folder, "multi-restored.db");
+    Store.Restore(multiBackup, multiRestoreTarget);
+    Test("backup and restore keep every PDF", new Store(multiRestoreTarget).Load(p.Id).Drawings.Length == 2);
+
+    // ───────────── 0.3.0: upgrading 0.2.1 databases ─────────────
+    var fixture021 = Path.Combine(AppContext.BaseDirectory, "Fixtures", "projects-0.2.1.db");
+    Test("fixture is a real 0.2.1 database (version 2)", (long)Raw(fixture021, "PRAGMA user_version")! == 2 && HasFormat(fixture021));
+    var rows021 = Rows(fixture021);
+    var up021Path = Path.Combine(folder, "upgrade021.db"); File.Copy(fixture021, up021Path);
+    var up021 = new Store(up021Path);
+    Test("0.2.1 database upgraded from version 2, copy kept", up021.UpgradedFrom == 2 && up021.UpgradeCopy != null && Rows(up021.UpgradeCopy) == rows021);
+    Test("old single-drawing table replaced", (long)Raw(up021Path, "SELECT count(*) FROM sqlite_master WHERE name='drawing'")! == 0);
+    Guid id021 = Guid.Parse("44444444-4444-4444-4444-444444444444");
+    var p021 = up021.Load(id021); var q021 = p021.Calculate();
+    Eq("0.2.1 project wall runs (0.2.1: 39)", q021.Area.Length, 39);
+    Eq("0.2.1 project installed (0.2.1: 411)", q021.Area.Installed, 411);
+    Eq("0.2.1 project sheets (0.2.1: 10)", q021.Sheets, 10);
+    Eq("0.2.1 project subtotal (0.2.1: 468.93)", q021.Subtotal, 468.93m);
+    Eq("0.2.1 project total (0.2.1: 529.89)", q021.Total, 529.89m);
+    Test("0.2.1 project schedule unchanged", q021.FastWeeks == 411m / (4 * 3500) && q021.SlowWeeks == 411m / (4 * 2500));
+    Test("0.2.1 project: one drawing, two page scales, imperial, nothing to re-check", p021.Drawings.Single().Name == "Practice.pdf" && p021.Drawings[0].Pages == 2
+        && p021.Scales.Length == 2 && p021.Scales.All(x => x.WholePage && x.Drawing == D(p021)) && p021.Units == Imp && p021.NeedsReview == 0);
+    Test("0.2.1 project: vertical page 2 calibration kept", S(p021, 2) == new Calibration(new(250, 180), new(250, 580), 10));
+    Test("0.2.1 project: moved corner kept", p021.Traces.Any(t => t.Points[0] == new Pt(550, 180) && t.Closed));
+    using (var c021 = new MemoryStream())
+    {
+        up021.Extract(id021, D(p021), c021);
+        Test("0.2.1 drawing bytes unchanged", Convert.ToHexString(SHA256.HashData(c021.ToArray())) == "DFFE79728C43FC38104908987FB55478B0A67E1273457F3CD8CC9CBB4204F779");
+    }
+    var blank021 = up021.Load(Guid.Parse("55555555-5555-5555-5555-555555555555"));
+    Test("0.2.1 project without drawing: blank production and 5% tax kept", blank021.Drawings.Length == 0 && blank021.Profile.LowPerPerson == null && blank021.Terms.Tax == 5);
+    var fail021 = Path.Combine(folder, "fail021.db"); File.Copy(fixture021, fail021);
+    Reject("0.2.1 upgrade interrupted", () => new Store(fail021, [Migrations.Steps[0], new(3, "interrupted", (db, tx) => { Migrations.ToVersion3(db, tx); throw new InvalidOperationException("simulated crash"); })], true));
+    Test("interrupted 0.2.1 upgrade left version 2, old table and rows untouched", (long)Raw(fail021, "PRAGMA user_version")! == 2
+        && (long)Raw(fail021, "SELECT count(*) FROM sqlite_master WHERE name='drawing'")! == 1 && Rows(fail021) == rows021);
+    var restored021 = Path.Combine(folder, "restored021.db");
+    Store.Restore(fixture021, restored021);
+    Eq("restore a 0.2.1 backup", new Store(restored021).Load(id021).Calculate().Area.Installed, 411);
+
+    // ───────────── 0.3.0: sharp zoom (render only the visible region) ─────────────
+    using (var sharp = await Blueprint.Open(x => { using var f = File.OpenRead(pdf); f.CopyTo(x); }))
+    {
+        var whole = await sharp.Render(1);
+        var part = await sharp.RenderRegion(1, whole.Width, 200, 150, 300, 200);
+        int same = 0;
+        for (int y = 0; y < 200; y++)
+            for (int x = 0; x < 300; x++)
+            {
+                int a = ((150 + y) * whole.Width + 200 + x) * 4, b = (y * 300 + x) * 4;
+                if (Math.Abs(whole.Pixels[a] - part.Pixels[b]) <= 8 && Math.Abs(whole.Pixels[a + 1] - part.Pixels[b + 1]) <= 8) same++;
+            }
+        Test($"region matches the same part of a full render ({100.0 * same / 60000:0.0}% of pixels)", same >= 0.99 * 60000);
+        // At 20,000 px across, the 5 pt wall line is 100 px thick; the full-page render shows it at about 24 px.
+        var zoomed = await sharp.RenderRegion(1, 20000, 9700, 3500, 200, 200);
+        bool Ink(Raster r, int x, int y) => r.Pixels[(y * r.Width + x) * 4] < 120;
+        Test("deep zoom: wall line solid across its 100 px thickness", Ink(zoomed, 100, 100) && Ink(zoomed, 100, 60) && Ink(zoomed, 100, 140));
+        Test("deep zoom: crisp edges, white just outside the line", !Ink(zoomed, 100, 30) && !Ink(zoomed, 100, 170));
+        Test("deep zoom uses only the region's memory", zoomed.Pixels.Length == 200 * 200 * 4);
+        bool capped = false;
+        try { await sharp.RenderRegion(1, 20000, 0, 0, 5000, 4000); } catch (ArgumentException) { capped = true; }
+        Test("region larger than 16 million pixels refused", capped);
+    }
     Console.WriteLine($"{count} checks passed | {clock.ElapsedMilliseconds} ms | process peak working set {Process.GetCurrentProcess().PeakWorkingSet64 / 1048576.0:F1} MiB");
     Console.WriteLine($"{System.Runtime.InteropServices.RuntimeInformation.OSDescription} | .NET {Environment.Version} | synthetic fixture only");
 }

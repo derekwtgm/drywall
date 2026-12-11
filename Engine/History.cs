@@ -1,8 +1,8 @@
 namespace Drywall;
 
 // One saved change: the project before and after, a short label for the status
-// bar and the drawing page it happened on (null when it has no single page).
-public sealed record Change(string Label, Project Before, Project After, int? Page);
+// bar and the drawing and page it happened on (null when it has no single page).
+public sealed record Change(string Label, Project Before, Project After, int? Page, Guid? Drawing = null);
 
 // Undo and redo for saved changes to the open project. Projects are immutable
 // snapshots, so undo simply saves the earlier snapshot again. History lives for
@@ -23,12 +23,12 @@ public sealed class History
     public string? RedoLabel => undone.Count > 0 ? undone[^1].Label : null;
     public int Count => done.Count;
 
-    public void Record(string label, Project before, Project after, int? page = null)
+    public void Record(string label, Project before, Project after, int? page = null, Guid? drawing = null)
     {
         Rules.Require(before.Id == after.Id, "Undo history belongs to one project.");
         if (ReferenceEquals(before, after)) return;
         if (done.Count > 0 && done[^1].After.Id != after.Id) Clear();
-        done.Add(new(label, before, after, page));
+        done.Add(new(label, before, after, page, drawing));
         if (done.Count > Limit) done.RemoveAt(0);
         undone.Clear();
     }
