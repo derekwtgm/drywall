@@ -481,7 +481,8 @@ try
     Test("mark one measurement checked", checkedOne.NeedsReview == 3 && !checkedOne.Traces[0].Review);
     Reject("revision with too few pages for the takeoff", () => p.ReplaceDrawing(sd, revision with { Pages = 1 }, _ => 1));
     Reject("replacing a superseded drawing", () => revised.ReplaceDrawing(sd, new(Guid.NewGuid(), "x.pdf", 2), _ => 1));
-    Reject("measuring on a superseded drawing", () => revised.Add(p.Traces[0] with { Id = Guid.NewGuid() }).Calculate());
+    Reject("measuring on a superseded drawing (its scales moved to the revision)", () => revised.Add(p.Traces[0] with { Id = Guid.NewGuid() }).Calculate());
+    Reject("a scale on a superseded drawing in saved data", () => (revised with { Scales = [.. revised.Scales, new Scale(Guid.NewGuid(), sd, 1, "Page", S(p, 1))] }).Calculate());
     Test("a superseded drawing can be removed", revised.RemoveDrawing(sd).Drawings.Length == 1 && revised.RemoveDrawing(sd).Calculate().Area.Installed == 451);
     var presetPage = p.Calibrate(sd, 1, ScalePresets.Calibration(48, 8.5m));
     var presetRevised = presetPage.ReplaceDrawing(sd, revision, page => page == 1 ? 11 : 8.5m);
