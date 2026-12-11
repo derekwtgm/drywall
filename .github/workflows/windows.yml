@@ -27,7 +27,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: DrywallEstimatorPro-0.3.0-verified-on-runner
+          name: DrywallEstimatorPro-0.4.0-verified-on-runner
           path: |
             out/*.exe
             out/*.zip

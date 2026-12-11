@@ -23,14 +23,14 @@ public partial class Main : Window
     {
         store = db; InitializeComponent(); Reset();
         if (db.UpgradeCopy != null)
-            Status.Text = $"Saved projects upgraded for version 0.3.0   •   Copy of the earlier database kept at {db.UpgradeCopy}";
+            Status.Text = $"Saved projects upgraded for version 0.4.0   •   Copy of the earlier database kept at {db.UpgradeCopy}";
     }
     DrawingFile? OpenDrawing => current.FindDrawing(sheet);
     bool ViewOnly => OpenDrawing?.Superseded == true;
     UnitSystem U => current.Units;
     void Reset()
     {
-        drawing?.Dispose(); drawing = null; Plan.Source = null; ClearDetail();
+        drawing?.Dispose(); drawing = null; Plan.Source = null; ClearDetail(); content = null; contentGeneration++;
         current = new(); sheet = Guid.Empty; page = 1; history.Clear(); UpdateUndo();
         ClearDraft(); Rows.Items.Clear();
         Work.Visibility = Visibility.Collapsed; Welcome.Visibility = Visibility.Visible;
@@ -247,6 +247,7 @@ public partial class Main : Window
     {
         ClearDetail();
         Plan.Source = ImageOf(r); ratio = r.Ratio; baseWidth = r.Width;
+        LoadContent();
     }
     async void SheetChosen(object sender, SelectionChangedEventArgs e)
     {

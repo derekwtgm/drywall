@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using Trace = Drywall.Trace;
 
 CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-CA");
+if (args.Length > 0 && args[0] == "--survey") { await Survey.Run(args[1..]); return; }
 var clock = Stopwatch.StartNew();
 int count = 0;
 void Test(string label, bool valid)
@@ -566,6 +567,210 @@ try
         bool capped = false;
         try { await sharp.RenderRegion(1, 20000, 0, 0, 5000, 4000); } catch (ArgumentException) { capped = true; }
         Test("region larger than 16 million pixels refused", capped);
+    }
+
+    // ───────────── 0.4.0: reading scale notes and dimension strings ─────────────
+    foreach (var (text, ratio) in new (string, decimal)[] {
+        ("1/4\" = 1'-0\"", 48), ("SCALE: 3/16\"=1'-0\"", 64), ("1 1/2\" = 1'-0\"", 8), ("1\" = 20'", 240), ("1\"=20'-0\"", 240),
+        ("¼\" = 1'-0\"", 48), ("1/8 ” = 1 ’ - 0 ”", 96), ("1/4'' = 1'-0''", 48), ("3/4 IN = 1 FT", 16), ("2\" = 1'-0\"", 6),
+        ("1:50", 50), ("SCALE 1:75", 75), ("SCALE: 1 : 200", 200), ("1 : 200@A1", 200), ("Scale 1:208", 208) })
+    {
+        var found = ScaleText.Notes(text);
+        Test($"scale note \"{text}\" reads as 1:{ratio:G29}", found.Count == 1 && found[0].Ratio == ratio);
+    }
+    foreach (var text in new[] { "RAMP UP 1:4", "6/02/2024 11:31:27 AM", "1:208", "SHEET 3 OF 12", "1/4\" PLYWOOD", "12'-6\"" })
+        Test($"not a scale note: \"{text}\"", ScaleText.Notes(text).Count == 0);
+    Test("NOT TO SCALE and N.T.S. recognised", ScaleText.SaysNotToScale("DETAIL - NOT TO SCALE") && ScaleText.SaysNotToScale("SCALE: N.T.S.") && !ScaleText.SaysNotToScale("INSTALLATIONS"));
+    Test("2\" = 1'-0\" (1:6) named as on drawings", ScalePresets.Describe(6) == "2\" = 1'-0\"" && ScalePresets.Describe(100) == "1:100" && ScalePresets.Describe(64) == "3/16\" = 1'-0\"");
+    foreach (var (text, feet) in new (string, decimal)[] {
+        ("12'-6\"", 12.5m), ("12' 6 1/2\"", 12.541667m), ("8'-0\"", 8), ("14'", 14), ("41'-0¾\"", 41.0625m), ("5'-7¼\"", 5.604167m),
+        ("10’-2”", 10.166667m), ("9'-6 3/4\"", 9.5625m), ("3600", 11.811024m), ("12 ft", 12) })
+    {
+        var found = ScaleText.Dimensions(text);
+        Test($"dimension \"{text}\" = {feet:G29} ft", found.Count == 1 && found[0].Feet == feet);
+    }
+    foreach (var text in new[] { "6\"", "1/4\" = 1'-0\"", "ROOM 101", "12'-13\"", "SCALE: 3/16\"=1'-0\"", "250", "3600 MM WIDE" })
+        Test($"not a dimension: \"{text}\"", ScaleText.Dimensions(text).Count == 0);
+    var pair = ScaleText.Dimensions("Coat closet, 6'-3\" × 2'-0\"");
+    Test("two dimensions in one label", pair.Count == 2 && pair[0].Feet == 6.25m && pair[1].Feet == 2);
+    var runs = TextRun.Group([new('1', 0, 0, 1, 2, 0, 2), new('2', 1, 0, 2, 2, 1, 2), new('\n', 0, 0, 0, 0), new('A', 50, 0, 51, 2, 50, 2), new('B', 90, 0, 91, 2, 90, 2)]);
+    Test("text split at line breaks and large gaps", runs.Count == 3 && runs[0].Text == "12" && runs[1].Text == "A" && runs[2].Text == "B");
+    var vertical = new TextRun("10", [new('1', 0, 10, 2, 11, 2, 11), new('0', 0, 9, 2, 10, 2, 10)]).Box(0, 2);
+    Test("vertical text direction from baseline origins", Math.Abs(vertical.Uy + 1) < 1e-9 && Math.Abs(vertical.Ux) < 1e-9);
+
+    // ───────────── 0.4.0: snapping to line ends and corners ─────────────
+    {
+        // A 100 × 60 rectangle, a cross whose lines do not end at the crossing, two lines that stop
+        // 0.5 short of meeting, two parallel lines and a curve split into pieces.
+        float[] xy = [100, 100, 200, 100, 200, 100, 200, 160, 200, 160, 100, 160, 100, 160, 100, 100,
+                      300, 300, 400, 300, 350, 250, 350, 350,
+                      500, 500, 599.5f, 500, 600, 500.5f, 600, 600,
+                      100, 700, 300, 700, 100, 702, 300, 702,
+                      700, 100, 710, 110, 710, 110, 720, 112];
+        byte[] kinds = [Linework.Line, Linework.Line, Linework.Line, Linework.Line, Linework.Line, Linework.Line, Linework.Line, Linework.Line,
+                        Linework.Line, Linework.Line, Linework.Curve | Linework.StartEnd, Linework.Curve | Linework.FinishEnd];
+        var lw = new Linework(xy, kinds, 800);
+        Test("snap to a line end (rectangle corner)", lw.Snap(new(203, 98), 5) is { Kind: SnapKind.End } s1 && s1.At == new Pt(200, 100));
+        Test("snap to a crossing where neither line ends", lw.Snap(new(352, 298), 5) is { Kind: SnapKind.Corner } s2 && s2.At.Distance(new(350, 300)) < 1e-6);
+        Test("snap to the corner of lines that stop just short", lw.Snap(new(601, 499), 5) is { } s3 && s3.At.Distance(new(600, 500)) < 1e-4);
+        Test("no snap when nothing is within tolerance", lw.Snap(new(150, 130), 5) == null);
+        Test("tolerance respected: 4.9 away snaps, 5.1 away does not", lw.Snap(new(204.9, 100), 5) != null && lw.Snap(new(205.1, 100), 5) is not { At.X: 200 });
+        Test("parallel lines make no corner", lw.Snap(new(200, 701), 5) == null);
+        Test("curve: its own ends snap, its inside points do not", lw.Snap(new(701, 101), 5)?.At == new Pt(700, 100) && lw.Snap(new(710, 111), 3) == null);
+        Test("nearest of several candidates wins", lw.Snap(new(101, 159), 50) is { } s4 && s4.At == new Pt(100, 160));
+        Reject("linework arrays that do not match", () => new Linework([1, 2, 3], [Linework.Line], 100));
+        // Dense page: 300,000 random segments, then 2,000 snaps.
+        var rnd = new Random(7);
+        var many = new float[1_200_000];
+        for (int i = 0; i < many.Length; i += 4) { many[i] = rnd.NextSingle() * 1000; many[i + 1] = rnd.NextSingle() * 700; many[i + 2] = many[i] + rnd.NextSingle() * 20 - 10; many[i + 3] = many[i + 1] + rnd.NextSingle() * 20 - 10; }
+        var watch = Stopwatch.StartNew();
+        var dense = new Linework(many, Enumerable.Repeat(Linework.Line, 300_000).ToArray(), 700);
+        long build = watch.ElapsedMilliseconds;
+        int snapped = 0;
+        for (int i = 0; i < 2000; i++) if (dense.Snap(new(rnd.NextDouble() * 1000, rnd.NextDouble() * 700), 1.5) != null) snapped++;
+        Test($"300,000 segments: index {build} ms, 2,000 snaps {watch.ElapsedMilliseconds - build} ms ({snapped} snapped)", watch.ElapsedMilliseconds < 20000 && snapped > 1000);
+    }
+
+    // A generated 17 × 11 in plan set: a room at 1/4" = 1'-0" with dimension lines, a crossing,
+    // a curve, a reused block, a rotated page, a half-size copy, an empty page, a metric page and
+    // a page marked not to scale.
+    var vector = Path.Combine(folder, "vector.pdf");
+    const double Q = 72 / 48.0 * 12; // points per foot at 1/4" = 1'-0" (18)
+    using (var doc = new PdfSharp.Pdf.PdfDocument())
+    {
+        var pen = new PdfSharp.Drawing.XPen(PdfSharp.Drawing.XColors.Black, 0.7);
+        var font = new PdfSharp.Drawing.XFont("Liberation Sans", 7);
+        void Dim(PdfSharp.Drawing.XGraphics g, double x1, double x2, double y, string text, bool broken = false)
+        {
+            // Extension lines, a dimension line running 3 pt past them, ticks, and the text.
+            g.DrawLine(pen, x1, y - 10, x1, y + 12); g.DrawLine(pen, x2, y - 10, x2, y + 12);
+            if (broken) { g.DrawLine(pen, x1 - 3, y, (x1 + x2) / 2 - 16, y); g.DrawLine(pen, (x1 + x2) / 2 + 16, y, x2 + 3, y); }
+            else g.DrawLine(pen, x1 - 3, y, x2 + 3, y);
+            g.DrawLine(pen, x1 - 3, y + 3, x1 + 3, y - 3); g.DrawLine(pen, x2 - 3, y + 3, x2 + 3, y - 3);
+            var size = g.MeasureString(text, font);
+            g.DrawString(text, font, PdfSharp.Drawing.XBrushes.Black, (x1 + x2) / 2 - size.Width / 2, broken ? y + 2.5 : y - 2);
+        }
+        void Plan(PdfSharp.Drawing.XGraphics g, string note)
+        {
+            g.DrawRectangle(pen, 144, 144, 10 * Q, 6 * Q);             // 10' × 6' room
+            Dim(g, 144, 144 + 10 * Q, 120, "10'-0\"");
+            Dim(g, 144, 144 + 10 * Q, 330, "10'-0\"", true);
+            Dim(g, 400, 400 + 12.5 * Q, 120, "12'-6\"");
+            g.DrawLine(pen, 410, 112, 410, 128);                          // another line crossing just inside the dimension's end
+            g.Save(); g.RotateAtTransform(-90, new(120, 144 + 3 * Q));    // vertical dimension, text reading upwards
+            Dim(g, 120 - 3 * Q, 120 + 3 * Q, 144 + 3 * Q - 0, "6'-0\"");
+            g.Restore();
+            g.DrawLine(pen, 500, 300, 700, 300); g.DrawLine(pen, 600, 250, 600, 350);     // a crossing
+            g.DrawBezier(pen, 800, 300, 820, 260, 860, 260, 880, 300);                  // a curve
+            g.DrawPolygon(pen, new PdfSharp.Drawing.XPoint[] { new(800, 400), new(900, 400), new(850, 480) });   // closed by the PDF "close" operator
+            g.DrawString(note, font, PdfSharp.Drawing.XBrushes.Black, 144, 700);
+        }
+        PdfSharp.Pdf.PdfPage Tabloid(int rotate = 0)
+        {
+            var pg = doc.AddPage(); pg.Width = PdfSharp.Drawing.XUnit.FromPoint(1224); pg.Height = PdfSharp.Drawing.XUnit.FromPoint(792);
+            if (rotate != 0) pg.Rotate = rotate;
+            return pg;
+        }
+        using (var g = PdfSharp.Drawing.XGraphics.FromPdfPage(Tabloid()))
+        {
+            Plan(g, "FLOOR PLAN   SCALE: 1/4\" = 1'-0\"");
+            g.Save(); g.IntersectClip(new PdfSharp.Drawing.XRect(901, 51, 150, 30)); g.DrawLine(pen, 0, 0, 1, 1); g.Restore(); // an invisible clipping outline
+            var block = new PdfSharp.Drawing.XForm(doc, PdfSharp.Drawing.XUnit.FromPoint(40), PdfSharp.Drawing.XUnit.FromPoint(40));
+            using (var bg = PdfSharp.Drawing.XGraphics.FromForm(block)) bg.DrawLine(pen, 0, 0, 40, 40);
+            g.DrawImage(block, 1000, 500); g.DrawImage(block, 1000, 600, 80, 80);       // a reused block, once at double size
+        }
+        // Written directly as PDF operators: a triangle closed only by "h" (no line back to the start).
+        doc.Pages[0].Contents.AppendContent().CreateStream("q 0.7 w 950 392 m 1050 392 l 1000 312 l h S Q"u8.ToArray());
+        using (var g = PdfSharp.Drawing.XGraphics.FromPdfPage(Tabloid(90))) Plan(g, "FLOOR PLAN   SCALE: 1/4\" = 1'-0\"");
+        using (var g = PdfSharp.Drawing.XGraphics.FromPdfPage(Tabloid())) { g.ScaleTransform(0.5); Plan(g, "FLOOR PLAN   SCALE: 1/4\" = 1'-0\""); }
+        Tabloid();
+        using (var g = PdfSharp.Drawing.XGraphics.FromPdfPage(Tabloid()))
+        {
+            const double M = 72 / 25.4 / 50; // points per millimetre at 1:50
+            g.DrawRectangle(pen, 144, 144, 3000 * M, 2400 * M);
+            Dim(g, 144, 144 + 3000 * M, 120, "3000"); Dim(g, 144, 144 + 3000 * M, 330, "3000", true); Dim(g, 400, 400 + 4500 * M, 120, "4500");
+            g.DrawString("GROUND FLOOR  1:50", font, PdfSharp.Drawing.XBrushes.Black, 144, 700);
+        }
+        using (var g = PdfSharp.Drawing.XGraphics.FromPdfPage(Tabloid()))
+        {
+            g.DrawRectangle(pen, 144, 144, 200, 100);
+            g.DrawString("STAIR DETAIL - NOT TO SCALE   RAMP 1:4", font, PdfSharp.Drawing.XBrushes.Black, 144, 700);
+        }
+        using (var g = PdfSharp.Drawing.XGraphics.FromPdfPage(Tabloid()))
+        {
+            g.DrawRectangle(pen, 144, 144, 10 * Q, 6 * Q);
+            Dim(g, 144, 144 + 10 * Q, 120, "10'-0\"");                  // one dimension, no scale note
+        }
+        doc.Save(vector);
+    }
+    using (var plans = await Blueprint.Open(x => { using var f = File.OpenRead(vector); f.CopyTo(x); }))
+    {
+        Pt U(double x, double y) => new(x / 1224 * 1000, y / 1224 * 1000); // points to drawing units on a 17" wide page
+        var c1 = await plans.Content(1);
+        Test($"page 1: {c1.Lines.Count} vector segments and {c1.Text.Count} text runs read", c1.Lines.Count >= 30 && c1.Text.Count >= 5 && !c1.LooksScanned);
+        Test("page 1 is 17 in wide", c1.PaperWidthInches == 17);
+        Test("room corner snaps exactly to the drawn corner", c1.Lines.Snap(U(146, 142), 3)?.At is Pt k && k.Distance(U(144, 144)) < 0.01);
+        Test("closed outlines are closed: the room's left side and the triangle's closing side are read",
+            c1.Lines.Near(U(144, 144 + 3 * Q), 0.01).Count > 0 && c1.Lines.Near(U(825, 440), 0.01).Count > 0 && c1.Lines.Near(U(975, 440), 0.01).Count > 0);
+        Test("invisible clipping outlines are not read as lines", c1.Lines.Snap(U(902, 52), 3) == null && c1.Lines.Near(U(976, 51), 0.5).Count == 0);
+        Test("crossing found where neither line ends", c1.Lines.Snap(U(602, 298), 3) is { Kind: SnapKind.Corner } x1 && x1.At.Distance(U(600, 300)) < 0.01);
+        Test("curve end snaps, middle of curve does not", c1.Lines.Snap(U(881, 301), 2)?.At.Distance(U(880, 300)) < 0.01 && c1.Lines.Snap(U(840, 270), 1) == null);
+        Test("reused block found at both placements, one drawn double size",
+            c1.Lines.Snap(U(1001, 501), 2)?.At.Distance(U(1000, 500)) < 0.01 && c1.Lines.Snap(U(1039, 539), 2)?.At.Distance(U(1040, 540)) < 0.01 &&
+            c1.Lines.Snap(U(1079, 679), 2)?.At.Distance(U(1080, 680)) < 0.01 && c1.Lines.Snap(U(1041, 541), 2)?.At.Distance(U(1040, 540)) < 0.01);
+        var quarterInch = ScalePresets.Calibration(48, c1.PaperWidthInches);
+        var a = c1.Lines.Snap(U(145, 145), 2)!.Value.At; var b = c1.Lines.Snap(U(144 + 10 * Q - 1, 145), 2)!.Value.At;
+        Test($"wall between snapped corners measures {Geometry.Measure([a, b], false, quarterInch):0.####} ft (drawn 10')", Math.Abs(Geometry.Measure([a, b], false, quarterInch) - 10) < 0.001m);
+        var p1 = ScaleFinder.Propose(c1);
+        Test($"page 1 proposes 1/4\" = 1'-0\" with high confidence ({p1.Agree} of {p1.Dimensions.Count} dimensions agree)",
+            p1.Calibration?.Ratio == 48 && p1.Confidence == Confidence.High && p1.Agree == 4 && p1.Dimensions.Count == 4 && p1.Notes.Count == 1);
+        Test("matched dimension lines run between the extension lines, not past them",
+            p1.Dimensions.All(d => Math.Abs((double)d.Ratio - 48) < 0.05) && p1.Dimensions.Any(d => d.A.Distance(U(144, 120)) < 0.05));
+        Test("the broken dimension line (text in the gap) is matched", p1.Dimensions.Count(d => Math.Abs(d.A.Y - U(0, 330).Y) < 0.05) == 1);
+        Test("the vertical dimension is matched", p1.Dimensions.Any(d => d.Feet == 6 && Math.Abs(d.A.X - d.B.X) < 0.01));
+
+        var c2 = await plans.Content(2);
+        var r2 = await plans.Render(2);
+        Test("rotated page: read as 11 in wide, matching the rendered page", c2.PaperWidthInches == 11 && r2.Height > r2.Width);
+        int inked = 0, tested = 0;
+        for (int i = 0; i < c2.Lines.Count; i++)
+        {
+            if ((c2.Lines.Kind(i) & Linework.Curve) != 0) continue; // a curve piece's chord leaves the curve
+            var (s0, s1) = c2.Lines[i]; var mid = new Pt((s0.X + s1.X) / 2, (s0.Y + s1.Y) / 2);
+            int px = (int)(mid.X / 1000 * r2.Width), py = (int)(mid.Y / 1000 * r2.Width);
+            bool dark = false;
+            for (int dy = -2; dy <= 2 && !dark; dy++) for (int dx = -2; dx <= 2 && !dark; dx++)
+            {
+                int qx = px + dx, qy = py + dy;
+                if (qx >= 0 && qy >= 0 && qx < r2.Width && qy < r2.Height && r2.Pixels[(qy * r2.Width + qx) * 4] < 128) dark = true;
+            }
+            tested++; if (dark) inked++;
+        }
+        Test($"rotated page: {inked} of {tested} lines read sit on ink in the rendered page", tested > 10 && inked == tested);
+        var p2 = ScaleFinder.Propose(c2);
+        Test("rotated page proposes 1/4\" = 1'-0\" too", p2.Calibration?.Ratio == 48 && p2.Confidence == Confidence.High);
+
+        var p3 = ScaleFinder.Propose(await plans.Content(3));
+        Test($"half-size print: dimensions win over the printed note ({p3.Label}, {p3.Confidence})",
+            p3.Calibration?.Ratio == 96 && p3.Confidence == Confidence.Medium && p3.Reasons[0].Contains("0.5 ×"));
+        var p4 = ScaleFinder.Propose(await plans.Content(4));
+        Test("empty page: no proposal, explained as a possible scan", p4.Calibration == null && (await plans.Content(4)).LooksScanned && p4.Reasons.Any(r => r.Contains("scan")));
+        var p5 = ScaleFinder.Propose(await plans.Content(5));
+        Test($"metric page: 1:50 note confirmed by millimetre dimensions ({p5.Agree} agree)", p5.Calibration?.Ratio == 50 && p5.Confidence == Confidence.High && p5.Agree == 3);
+        var p6 = ScaleFinder.Propose(await plans.Content(6));
+        Test("not-to-scale page: no proposal; the ramp slope 1:4 is not read as a scale", p6.Calibration == null && p6.NotToScale && p6.Notes.Count == 0);
+        var p7 = ScaleFinder.Propose(await plans.Content(7));
+        Test("one matched dimension and no note: too little to propose a scale", p7.Calibration == null && p7.Dimensions.Count == 1);
+        Reject("content of a page outside the drawing", () => plans.ContentOf(8));
+    }
+    using (var practice = await Blueprint.Open(x => { using var f = File.OpenRead(pdf); f.CopyTo(x); }))
+    {
+        var sample = Documents.Sample(true);
+        var traced = sample.Traces.SelectMany(t => t.Points).Distinct().ToList();
+        var content = await practice.Content(1);
+        int onCorner = traced.Count(pt => content.Lines.Snap(pt, 1.5)?.At.Distance(pt) < 1.5);
+        Test($"practice drawing: {content.Lines.Count} lines read; snapping finds the drawn corner at {onCorner} of {traced.Count} worked-example points", content.Lines.Count > 0 && onCorner == traced.Count);
+        Eq("worked example unchanged: installed sq ft", sample.Calculate().Area.Installed, 451);
     }
     Console.WriteLine($"{count} checks passed | {clock.ElapsedMilliseconds} ms | process peak working set {Process.GetCurrentProcess().PeakWorkingSet64 / 1048576.0:F1} MiB");
     Console.WriteLine($"{System.Runtime.InteropServices.RuntimeInformation.OSDescription} | .NET {Environment.Version} | synthetic fixture only");

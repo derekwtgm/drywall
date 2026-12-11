@@ -1,10 +1,16 @@
-# Drywall Estimator Pro 0.3.0
+# Drywall Estimator Pro 0.4.0
 
 Development checkpoint • 11 December 2026 • Windows 11 x64
 
 Start with Start-Here.txt. The installer and portable ZIP are separate release assets. This archive contains the complete project sources, build definitions, test fixtures and release evidence. No Git hosting is required to use the desktop app.
 
-## What's new in 0.3.0
+## What's new in 0.4.0
+
+- Snap: while tracing or calibrating, clicks snap to line ends and corners read from the PDF's own linework (hold Alt to place freely).
+- Find scale: reads the scale note and the dimension strings on the page and proposes a scale, with its reasons, for you to confirm.
+- A survey of 32 public drawing PDFs from 6 sources (238 pages) is in Results/Plans-0.4.0.md. No database change.
+
+## 0.3.0
 
 - Feet-and-inches and metric input everywhere a length is typed; per-project imperial or metric display.
 - Scale presets from the title block, Check scale against a printed dimension, and scale areas for details at another scale.

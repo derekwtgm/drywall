@@ -79,6 +79,20 @@ public partial class Main
         await Step(true); await Step(true);
         Rules.Require(store.Load(id).Scales.All(s => s.Id != area.Id), "Undo of scale area failed.");
 
+        // 0.4.0 • the page's vector lines and text, snapping, and the proposed scale.
+        for (int i = 0; i < 200 && content == null; i++) await Task.Delay(50);
+        Rules.Require(content != null && content.Lines.Count > 0 && content.Text.Count > 0, "Page lines and text were not read on Windows.");
+        Begin(Mode.Wall);
+        Rules.Require(Snapped(new(252, 182)).Distance(new(250, 180)) < 0.01, "Click did not snap to the drawn wall corner.");
+        Hover(new Point(252 * zoom, 182 * zoom));
+        Rules.Require(hover is { Kind: SnapKind.End } && Overlay.Children.Count > 0, "Snap marker not shown.");
+        SnapBox.IsChecked = false;
+        Rules.Require(Snapped(new(252, 182)) == new Pt(252, 182), "Snap off still moved the click.");
+        SnapBox.IsChecked = true; ClearDraft();
+        var proposal = ScaleFinder.Propose(content!);
+        evidence = proposal; Draw(); evidence = null; Draw();
+        Rules.Require(proposal.Dimensions.Any(d => d.Feet == 12) && proposal.Calibration == null, "Practice drawing proposal not as expected.");
+
         // 0.3.0 • several PDFs and a revision.
         var first = sheet;
         var totals = current.Calculate();
